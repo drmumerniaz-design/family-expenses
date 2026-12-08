@@ -111,3 +111,9 @@ create policy "family can edit entries"   on public.transactions
   for update to authenticated using (true) with check (true);
 create policy "family can delete entries" on public.transactions
   for delete to authenticated using (true);
+
+-- ---------- Table permissions for logged-in users -------------------
+-- (Older Supabase projects add these automatically; newer ones may not.)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;

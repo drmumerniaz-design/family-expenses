@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { supabase, isConfigured, arrivedFromEmailLink } from './supabaseClient'
+import { supabase, isConfigured, arrivedFromEmailLink, configInfo } from './supabaseClient'
 import Login from './pages/Login'
 import SetPassword from './pages/SetPassword'
 import Dashboard from './pages/Dashboard'
@@ -21,6 +21,7 @@ export default function App() {
   const [tab, setTab] = useState('home')
   const [editing, setEditing] = useState(null) // transaction being edited
   const [lookups, setLookups] = useState({ categories: [], profiles: [], settings: null })
+  const [loadError, setLoadError] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
@@ -42,6 +43,8 @@ export default function App() {
       supabase.from('profiles').select('*').order('display_name'),
       supabase.from('app_settings').select('*').eq('id', 1).single(),
     ])
+    const firstError = [cats, profs, sets].find((r) => r.error)?.error
+    setLoadError(firstError ? `${firstError.message}${firstError.hint ? ' — ' + firstError.hint : ''}` : null)
     setLookups({
       categories: cats.data || [],
       profiles: profs.data || [],
@@ -61,7 +64,10 @@ export default function App() {
           <p>
             The app is not connected to Supabase yet. Add <code>VITE_SUPABASE_URL</code> and{' '}
             <code>VITE_SUPABASE_ANON_KEY</code> as environment variables (in Vercel: Settings →
-            Environment Variables), then redeploy.
+            Environment Variables), then go to Deployments → ⋯ → <b>Redeploy</b>.
+          </p>
+          <p className="muted small">
+            Detected URL: <code>{configInfo.url || '(missing)'}</code> · key: {configInfo.hasKey ? 'present' : '(missing)'}
           </p>
         </div>
       </div>
@@ -98,6 +104,13 @@ export default function App() {
       </header>
 
       <main className="content">
+        {loadError && (
+          <p className="error">
+            Could not load data from the database: {loadError}. Check that <code>supabase/schema.sql</code> was
+            run in the Supabase SQL Editor.{' '}
+            <button className="link" onClick={loadLookups}>Retry</button>
+          </p>
+        )}
         {tab === 'home' && <Dashboard ctx={ctx} onEdit={startEdit} />}
         {tab === 'add' && (
           <TxForm

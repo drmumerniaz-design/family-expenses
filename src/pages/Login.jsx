@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 
+function explain(m) {
+  if (/fetch|network/i.test(m)) return `${m} — the app cannot reach Supabase. Check VITE_SUPABASE_URL in Vercel and redeploy.`
+  if (/invalid login/i.test(m)) return `${m}. If you were just invited, open the invite email link first to set your password, or use "Forgot password".`
+  if (/api key/i.test(m)) return `${m} — check VITE_SUPABASE_ANON_KEY in Vercel and redeploy.`
+  return m
+}
+
 export default function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -12,7 +19,7 @@ export default function Login() {
     setBusy(true)
     setMsg(null)
     const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) setMsg({ type: 'error', text: error.message })
+    if (error) setMsg({ type: 'error', text: explain(error.message) })
     setBusy(false)
   }
 
