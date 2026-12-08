@@ -1,0 +1,51 @@
+import { useState } from 'react'
+import { supabase } from '../supabaseClient'
+
+export default function Login() {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+
+  const signIn = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    setMsg(null)
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) setMsg({ type: 'error', text: error.message })
+    setBusy(false)
+  }
+
+  const forgot = async () => {
+    if (!email) return setMsg({ type: 'error', text: 'Type your email first, then tap "Forgot password".' })
+    setBusy(true)
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin,
+    })
+    setMsg(error
+      ? { type: 'error', text: error.message }
+      : { type: 'ok', text: 'Check your email for a link to set a new password.' })
+    setBusy(false)
+  }
+
+  return (
+    <div className="center-screen">
+      <form className="card narrow" onSubmit={signIn}>
+        <div className="logo">💰</div>
+        <h2>Family Expenses</h2>
+        <p className="muted">Sign in with the email you were invited with.</p>
+        <label>Email
+          <input type="email" autoComplete="email" value={email}
+            onChange={(e) => setEmail(e.target.value)} required />
+        </label>
+        <label>Password
+          <input type="password" autoComplete="current-password" value={password}
+            onChange={(e) => setPassword(e.target.value)} required />
+        </label>
+        {msg && <p className={msg.type === 'error' ? 'error' : 'success'}>{msg.text}</p>}
+        <button className="primary" disabled={busy}>{busy ? 'Please wait…' : 'Sign in'}</button>
+        <button type="button" className="link" onClick={forgot} disabled={busy}>Forgot password?</button>
+      </form>
+    </div>
+  )
+}
