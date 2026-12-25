@@ -1,154 +1,73 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { explain, makeBackup, memo, phoneCopy, readBackup, saveFile, when } from '../lib/books'
+import C from '../lib/core'
+import { fullExcel } from './Reports'
 
-const CURRENCIES = ['PKR', 'INR', 'SAR', 'AED', 'QAR', 'KWD', 'OMR', 'BHD', 'USD', 'GBP', 'EUR', 'CAD', 'AUD']
-
-export default function More({ ctx }) {
-  return (
-    <div className="page">
-      <Profile ctx={ctx} />
-      <Categories ctx={ctx} />
-      <Settings ctx={ctx} />
-      <section className="card">
-        <h3>Account</h3>
-        <p className="muted small">Signed in as {ctx.session.user.email}</p>
-        <button className="secondary" onClick={() => supabase.auth.signOut()}>Sign out</button>
-      </section>
-    </div>
-  )
+export default function More({ app }) {
+  return <section className="stack"><h2>Backup and settings</h2><Save app={app} /><Restore app={app} /><Names app={app} />
+    <div className="card stack"><h3>Your login</h3><p>{app.session?.user.email}</p>
+      <button onClick={async () => { await phoneCopy.clear(); await supabase.auth.signOut({ scope: 'local' }) }}>Sign out of this phone</button><small>Signing out also removes the automatic copy kept on this phone.</small></div></section>
 }
 
-function Profile({ ctx }) {
-  const me = ctx.profiles.find((p) => p.id === ctx.session.user.id)
-  const [name, setName] = useState(me?.display_name || '')
-  const [msg, setMsg] = useState(null)
-
+function Save({ app }) {
+  const { rows, book, names, toast } = app, n = rows.transactions.length
+  const [last, setLast] = useState(memo.get('backup'))
   const save = async () => {
-    if (!name.trim()) return
-    const { error } = await supabase.from('profiles').update({ display_name: name.trim() }).eq('id', ctx.session.user.id)
-    setMsg(error ? error.message : 'Saved ✓')
-    if (!error) ctx.reloadLookups()
+    if (!await saveFile(`Family_Expenses_backup_${C.today()}.json`, new Blob([JSON.stringify(makeBackup(rows), null, 1)], { type: 'application/json' }))) return
+    const b = { at: Date.now(), n }; memo.set('backup', b); setLast(b); toast('Backup sent to this phone’s files.')
   }
-
   return (
-    <section className="card">
-      <h3>My name</h3>
-      <p className="muted small">Shown next to the entries you add.</p>
-      <div className="inline">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Abu, Ammi" />
-        <button className="primary" onClick={save}>Save</button>
-      </div>
-      {msg && <p className="small">{msg}</p>}
-    </section>
+    <div className="card stack"><h3>Save a backup on this phone</h3>
+      <p>{last ? `Last backup from this phone: ${when(last.at)}, ${last.n} entries.${n > last.n ? ` ${n - last.n} added since.` : ''}` : `No backup saved from this phone yet. There are ${n} entries.`}</p>
+      <p className="soft">One file with every entry, head, budget and closed month. The database plan has no automatic backups, so save one every week or two.</p>
+      <button className="main" id="b-save" onClick={save}>Save backup to phone</button>
+      <button id="b-xls" onClick={() => fullExcel(book, names).catch(() => toast('Could not make the Excel file. Check the connection and try again.'))}>Save full Excel copy</button>
+      <small>An automatic copy from {when(rows.savedAt)} is also kept on this phone, so you can read the books without internet.</small></div>
   )
 }
 
-function Categories({ ctx }) {
-  const [name, setName] = useState('')
-  const [kind, setKind] = useState('outflow')
-  const [err, setErr] = useState(null)
-  const [showArchived, setShowArchived] = useState(false)
-
-  const add = async () => {
-    if (!name.trim()) return
-    const { error } = await supabase.from('categories').insert({ name: name.trim(), kind })
-    if (error) return setErr(error.message.includes('duplicate') ? 'That category already exists.' : error.message)
-    setErr(null)
-    setName('')
-    ctx.reloadLookups()
+function Restore({ app }) {
+  const { rows, live, refresh, toast } = app
+  const [plan, setPlan] = useState(null), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false)
+  const read = async (e) => {
+    const file = e.target.files[0]; e.target.value = ''
+    if (!file) return
+    const p = readBackup(await file.text(), rows)
+    setPlan(p); setMsg(p ? null : 'This is not a readable backup file, so nothing was changed.')
   }
-
-  const rename = async (c) => {
-    const n = window.prompt('New name for this category:', c.name)
-    if (!n || !n.trim() || n.trim() === c.name) return
-    const { error } = await supabase.from('categories').update({ name: n.trim() }).eq('id', c.id)
-    setErr(error?.message || null)
-    ctx.reloadLookups()
+  const run = async () => {
+    setBusy(true)
+    const { data, error } = await supabase.rpc('restore_backup', { b: plan.data })
+    setBusy(false)
+    if (error) return setMsg(explain(error))
+    setPlan(null); setMsg(null); await refresh(); toast(`${data} entries brought in`)
   }
-
-  const toggleArchive = async (c) => {
-    const { error } = await supabase.from('categories').update({ archived: !c.archived }).eq('id', c.id)
-    setErr(error?.message || null)
-    ctx.reloadLookups()
-  }
-
-  const remove = async (c) => {
-    if (!window.confirm(`Delete "${c.name}"?`)) return
-    const { error } = await supabase.from('categories').delete().eq('id', c.id)
-    if (error) {
-      setErr(`"${c.name}" is used by existing entries, so it can't be deleted. Archive it instead to hide it.`)
-    } else {
-      setErr(null)
-    }
-    ctx.reloadLookups()
-  }
-
-  const list = ctx.categories.filter((c) => showArchived || !c.archived)
-
   return (
-    <section className="card">
-      <h3>Categories</h3>
-      <div className="inline">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New category name" />
-        <select value={kind} onChange={(e) => setKind(e.target.value)} className="narrowsel">
-          <option value="outflow">Outflow</option>
-          <option value="inflow">Inflow</option>
-        </select>
-        <button className="primary" onClick={add}>Add</button>
-      </div>
-      {err && <p className="error small">{err}</p>}
-
-      {['inflow', 'outflow'].map((k) => (
-        <div key={k}>
-          <h4 className={k === 'inflow' ? 'pos' : 'neg'}>{k === 'inflow' ? 'Inflow' : 'Outflow'}</h4>
-          <ul className="catlist">
-            {list.filter((c) => c.kind === k).map((c) => (
-              <li key={c.id} className={c.archived ? 'archived' : ''}>
-                <span>{c.name}{c.archived ? ' (archived)' : ''}</span>
-                <span className="actions">
-                  <button className="link" onClick={() => rename(c)}>Rename</button>
-                  <button className="link" onClick={() => toggleArchive(c)}>{c.archived ? 'Restore' : 'Archive'}</button>
-                  <button className="link danger-text" onClick={() => remove(c)}>Delete</button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      <label className="check">
-        <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-        Show archived categories
-      </label>
-    </section>
+    <div className="card stack"><h3>Bring in a backup</h3>
+      <p className="soft">Works with this app's backup and with a backup from the Expense Ledger in Claude. You see what it holds first. Nothing is deleted or overwritten.</p>
+      <label>Backup file<input id="b-file" type="file" accept=".json,application/json" disabled={!live} onChange={read} /></label>
+      {plan && <div id="b-plan"><p>Backup of {when(plan.data.savedAt)} with {plan.data.entries.length} entries. <b>{plan.missing}</b> are not in your books yet.</p>
+        <button className="main" id="b-go" disabled={busy} onClick={run} style={{ marginTop: 10 }}>{busy ? 'Bringing in…' : plan.missing ? `Bring in ${plan.missing} entries` : 'Bring in missing heads and balances'}</button></div>}
+      {msg && <p className="err" role="alert">{msg}</p>}</div>
   )
 }
 
-function Settings({ ctx }) {
-  const [family, setFamily] = useState(ctx.settings?.family_name || '')
-  const [currency, setCurrency] = useState(ctx.settings?.currency || 'PKR')
-  const [msg, setMsg] = useState(null)
-
-  const save = async () => {
-    const { error } = await supabase.from('app_settings')
-      .update({ family_name: family.trim() || 'Our Family', currency }).eq('id', 1)
-    setMsg(error ? error.message : 'Saved ✓')
-    if (!error) ctx.reloadLookups()
+function Names({ app }) {
+  const { session, names, rows, live, refresh, toast } = app, me = session?.user.id
+  const [name, setName] = useState(names[me] || ''), [family, setFamily] = useState(rows.settings.family_name || ''), [err, setErr] = useState(null)
+  const save = async (e) => {
+    e.preventDefault()
+    if (!name.trim()) return setErr('Enter your name.')
+    const r = await Promise.all([supabase.from('profiles').update({ display_name: name.trim() }).eq('id', me), supabase.from('app_settings').update({ family_name: family.trim() || 'Our Family' }).eq('id', 1)])
+    const error = r.find((x) => x.error)?.error
+    if (error) return setErr(explain(error))
+    setErr(null); await refresh(); toast('Saved')
   }
-
   return (
-    <section className="card">
-      <h3>Family settings</h3>
-      <p className="muted small">These apply to everyone in the family.</p>
-      <label>Family name
-        <input value={family} onChange={(e) => setFamily(e.target.value)} />
-      </label>
-      <label>Currency
-        <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-          {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
-      </label>
-      <button className="primary" onClick={save}>Save settings</button>
-      {msg && <p className="small">{msg}</p>}
-    </section>
+    <form className="card stack" onSubmit={save}><h3>Names</h3>
+      <label>My name, shown on my entries<input id="n-me" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+      <label>Family name, shown to everyone<input value={family} maxLength={40} onChange={(e) => setFamily(e.target.value)} /></label>
+      {err && <p className="err" role="alert">{err}</p>}<button disabled={!live}>Save names</button></form>
   )
 }
