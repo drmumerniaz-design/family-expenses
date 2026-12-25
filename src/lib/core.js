@@ -1,0 +1,203 @@
+/* Accounting engine. Pure functions, no screen code and no database code.
+   Money is held in whole paisa (integers), so totals never drift.
+   Every entry is double entry: one account is debited, one is credited.
+   It reads the shape that books.js prepares from the database rows. */
+const Core = (() => {
+  const TYPES = {
+    asset: { one: 'Money account', many: 'Money accounts', side: 1 },
+    liability: { one: 'Loan or card', many: 'Loans and cards', side: -1 },
+    income: { one: 'Income head', many: 'Income heads', side: -1 },
+    expense: { one: 'Expense head', many: 'Expense heads', side: 1 },
+    equity: { one: 'Opening equity', many: 'Opening equity', side: -1 }
+  };
+  const EQUITY = 'opening-equity', SUSPENSE = 'suspense';
+
+  const paisa = n => Math.round((Number(n) || 0) * 100);
+  const isDate = s => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return false;
+    const [y, m, d] = s.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d));
+    return t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+  };
+  const pad = n => String(n).padStart(2, '0');
+  const today = (d = new Date()) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const addMonth = (ym, n) => {
+    const [y, m] = ym.split('-').map(Number), i = y * 12 + m - 1 + n;
+    return Math.floor(i / 12) + '-' + pad(i % 12 + 1);
+  };
+  const monthEnd = ym => { const [y, m] = ym.split('-').map(Number); return ym + '-' + pad(new Date(Date.UTC(y, m, 0)).getUTCDate()); };
+  const dayBefore = s => new Date(Date.parse(s + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+  const monthsIn = (from, to) => { const r = []; for (let m = from.slice(0, 7); m <= to.slice(0, 7) && r.length < 600; m = addMonth(m, 1)) r.push(m); return r; };
+
+  /* raw = {ledgers:{id:data}, expenses:{id:data}, periods:{id:data}} exactly as stored */
+  function open(raw) {
+    const acc = {};
+    for (const [id, d] of Object.entries(raw.ledgers)) {
+      acc[id] = {
+        id, name: String(d.name || 'Unnamed'), type: TYPES[d.type] ? d.type : 'expense',
+        budget: Math.max(0, paisa(d.budget)), opening: paisa(d.opening),
+        openedOn: isDate(d.openedOn) ? d.openedOn : '', archived: !!d.archived
+      };
+    }
+    acc[EQUITY] = { id: EQUITY, name: 'Opening balances', type: 'equity', budget: 0, opening: 0, system: true };
+
+    const all = [], bad = [];
+    for (const [id, d] of Object.entries(raw.expenses)) {
+      const e = {
+        id, date: d.date, description: String(d.description || ''), p: paisa(d.amount),
+        dr: d.dr, cr: d.cr, void: !!d.void, by: d.by || '', createdAt: String(d.createdAt || '')
+      };
+      if (!isDate(e.date) || !(e.p > 0) || e.dr === e.cr) { if (!e.void) bad.push(e); e.broken = true; }
+      for (const k of ['dr', 'cr']) if (!acc[e[k]]) {
+        acc[SUSPENSE] = { id: SUSPENSE, name: 'Suspense (head missing)', type: 'expense', budget: 0, opening: 0, system: true };
+        e[k] = SUSPENSE; e.orphan = true;
+      }
+      e.kind = kindOf(acc[e.dr], acc[e.cr]);
+      all.push(e);
+    }
+    const posted = all.filter(e => !e.void && !e.broken);
+    for (const a of Object.values(acc)) if (a.opening && a.openedOn) {
+      const up = (a.opening > 0) === (TYPES[a.type].side > 0);
+      posted.push({ id: 'open-' + a.id, date: a.openedOn, description: 'Opening balance', p: Math.abs(a.opening), dr: up ? a.id : EQUITY, cr: up ? EQUITY : a.id, kind: 'opening', createdAt: '', opening: true });
+    }
+    const order = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (b.opening ? 1 : 0) - (a.opening ? 1 : 0) || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1);
+    posted.sort(order);
+    all.sort((a, b) => a.date === b.date ? order(b, a) : String(a.date) < String(b.date) ? 1 : -1);
+    /* closing a month locks it and everything before it, or a late entry would alter a closed month's opening money */
+    const through = Object.entries(raw.periods).filter(([, d]) => d.status === 'closed').map(([m]) => m).sort().pop() || '';
+    return { acc, all, posted, bad, through };
+  }
+  const kindOf = (dr, cr) => dr.type === 'expense' ? 'expense' : cr.type === 'income' ? 'income' : 'transfer';
+
+  /* debit and credit totals per account, for dates from..to inclusive ('' = no limit) */
+  function totals(b, from, to) {
+    const t = {};
+    const at = id => t[id] || (t[id] = { dr: 0, cr: 0 });
+    for (const e of b.posted) if ((!from || e.date >= from) && (!to || e.date <= to)) { at(e.dr).dr += e.p; at(e.cr).cr += e.p; }
+    return t;
+  }
+  const net = (t, a) => t[a.id] ? (t[a.id].dr - t[a.id].cr) * TYPES[a.type].side : 0;
+  const byType = (b, type) => Object.values(b.acc).filter(a => a.type === type).sort((x, y) => x.name.localeCompare(y.name));
+  const sumType = (b, t, type) => byType(b, type).reduce((s, a) => s + net(t, a), 0);
+
+  /* Opening money + in - out = closing money, for any dates */
+  function money(b, from, to) {
+    const r = { opening: sumType(b, totals(b, '', dayBefore(from)), 'asset'), brought: 0, received: 0, paid: 0, loans: 0 };
+    for (const e of b.posted) if (e.date >= from && e.date <= to) {
+      const d = b.acc[e.dr], c = b.acc[e.cr], ch = (d.type === 'asset' ? e.p : 0) - (c.type === 'asset' ? e.p : 0);
+      if (!ch) continue;
+      const other = d.type === 'asset' ? c : d;
+      if (other.type === 'equity') r.brought += ch;
+      else if (other.type === 'income') r.received += ch;
+      else if (other.type === 'expense') r.paid -= ch;
+      else r.loans += ch;
+    }
+    r.closing = r.opening + r.brought + r.received - r.paid + r.loans;
+    return r;
+  }
+
+  function statement(b, id, from, to) {
+    const a = b.acc[id], s = TYPES[a.type].side;
+    const opening = net(totals(b, '', dayBefore(from)), a);
+    let run = opening, dr = 0, cr = 0;
+    const lines = b.posted.filter(e => (e.dr === id || e.cr === id) && e.date >= from && e.date <= to).map(e => {
+      const D = e.dr === id ? e.p : 0, C = e.cr === id ? e.p : 0;
+      dr += D; cr += C; run += (D - C) * s;
+      return { e, other: b.acc[e.dr === id ? e.cr : e.dr], dr: D, cr: C, run };
+    });
+    return { a, opening, lines, dr, cr, closing: run };
+  }
+
+  /* Each report is one description used for the screen and for Excel, so both show the same figures.
+     Cells: text, {p: paisa}, {pct: ratio}. Rows: [cells, 'total' | 'group' | undefined] */
+  const P = p => ({ p });
+  function report(b, kind, o) {
+    const { from, to } = o, t = totals(b, from, to), T = [];
+    if (kind === 'summary') {
+      const m = money(b, from, to), inc = sumType(b, t, 'income'), exp = sumType(b, t, 'expense');
+      T.push({ name: 'Money in and out', head: ['', 'Rs'], rows: [
+        [['Opening money', P(m.opening)]],
+        ...(m.brought ? [[['Opening balances brought in', P(m.brought)]]] : []),
+        [['Received', P(m.received)]],
+        [['Paid for expenses', P(-m.paid)]],
+        ...(m.loans ? [[['Loans and cards, net', P(m.loans)]]] : []),
+        [['Closing money', P(m.closing)], 'total']] });
+      T.push({ name: 'Income', head: ['Head', 'Rs'], rows: [...byType(b, 'income').filter(a => net(t, a)).map(a => [[a.name, P(net(t, a))]]), [['Total income', P(inc)], 'total']] });
+      const n = monthsIn(from, to).length;
+      const heads = byType(b, 'expense').filter(a => net(t, a) || (a.budget && !a.archived)).sort((x, y) => net(t, y) - net(t, x));
+      const bud = heads.reduce((s, a) => s + a.budget * n, 0);
+      T.push({ name: 'Expenses', head: ['Head', 'Rs', 'Share', 'Budget', 'Left'], rows: [
+        ...heads.map(a => [[a.name, P(net(t, a)), exp ? { pct: net(t, a) / exp } : '', a.budget ? P(a.budget * n) : '', a.budget ? P(a.budget * n - net(t, a)) : '']]),
+        [['Total expenses', P(exp), exp ? { pct: 1 } : '', bud ? P(bud) : '', ''], 'total']] });
+      T.push({ name: 'Result', head: ['', 'Rs'], rows: [[[inc >= exp ? 'Saved (income less expenses)' : 'Overspent (income less expenses)', P(inc - exp)], 'total']] });
+      if (o.members) {
+        const by = {}; for (const e of b.posted) if (e.kind === 'expense' && e.date >= from && e.date <= to) by[e.by] = (by[e.by] || 0) + e.p;
+        const ms = Object.entries(by).sort((x, y) => y[1] - x[1]);
+        if (ms.length > 1) T.push({ name: 'Expenses by who entered them', head: ['Family member', 'Rs', 'Share'], rows: [...ms.map(([id, p]) => [[o.members[id] || 'Someone', P(p), { pct: p / exp }]]), [['Total', P(exp), { pct: 1 }], 'total']] });
+      }
+      const open = totals(b, '', dayBefore(from)), end = totals(b, '', to);
+      const accs = byType(b, 'asset').filter(a => net(open, a) || t[a.id] || net(end, a));
+      if (accs.length) T.push({ name: 'Money accounts', head: ['Account', 'Opening', 'In', 'Out', 'Closing'], rows: [
+        ...accs.map(a => [[a.name, P(net(open, a)), P((t[a.id] || {}).dr || 0), P((t[a.id] || {}).cr || 0), P(net(end, a))]]),
+        [['Total', P(sumType(b, open, 'asset')), P(accs.reduce((s, a) => s + ((t[a.id] || {}).dr || 0), 0)), P(accs.reduce((s, a) => s + ((t[a.id] || {}).cr || 0), 0)), P(sumType(b, end, 'asset'))], 'total']] });
+    }
+    if (kind === 'ledger') {
+      const s = statement(b, o.account, from, to);
+      T.push({ name: s.a.name, head: ['Date', 'Details', 'Other account', 'Debit', 'Credit', 'Balance'], rows: [
+        [[from, 'Opening balance', '', '', '', P(s.opening)], 'group'],
+        ...s.lines.map(l => [[l.e.date, l.e.description, l.other.name, l.dr ? P(l.dr) : '', l.cr ? P(l.cr) : '', P(l.run)]]),
+        [[to, 'Closing balance', '', P(s.dr), P(s.cr), P(s.closing)], 'total']] });
+    }
+    if (kind === 'trial') {
+      const end = totals(b, '', to); let D = 0, C = 0; const rows = [];
+      for (const type of ['asset', 'liability', 'equity', 'income', 'expense']) for (const a of byType(b, type)) {
+        const v = end[a.id] ? end[a.id].dr - end[a.id].cr : 0; if (!v) continue;
+        if (v > 0) D += v; else C -= v;
+        rows.push([[a.name, TYPES[type].one, v > 0 ? P(v) : '', v < 0 ? P(-v) : '']]);
+      }
+      T.push({ name: 'Trial balance', head: ['Account', 'Type', 'Debit', 'Credit'], rows: [...rows, [['Total', D === C ? 'Balanced' : 'NOT BALANCED', P(D), P(C)], 'total']] });
+    }
+    if (kind === 'sheet') {
+      const end = totals(b, '', to), part = type => byType(b, type).filter(a => net(end, a)).map(a => [[a.name, P(net(end, a))]]);
+      const A = sumType(b, end, 'asset'), L = sumType(b, end, 'liability'), E = sumType(b, end, 'equity'), S = sumType(b, end, 'income') - sumType(b, end, 'expense');
+      T.push({ name: 'What you have', head: ['Account', 'Rs'], rows: [...part('asset'), [['Total money', P(A)], 'total']] });
+      T.push({ name: 'What you owe', head: ['Account', 'Rs'], rows: [...part('liability'), [['Total owed', P(L)], 'total']] });
+      T.push({ name: 'Your own funds', head: ['', 'Rs'], rows: [[['Opening balances', P(E)]], [['Income less expenses to date', P(S)]], [['Net worth', P(E + S)], 'total']] });
+      T.push({ name: 'Proof', head: ['', 'Rs'], rows: [[['Money less owed', P(A - L)]], [['Net worth', P(E + S)]], [['Difference', P(A - L - E - S)], 'total']] });
+    }
+    if (kind === 'months') {
+      const ms = monthsIn(from, to), per = ms.map(m => totals(b, m + '-01' < from ? from : m + '-01', monthEnd(m) > to ? to : monthEnd(m)));
+      const block = type => { const hs = byType(b, type).filter(a => t[a.id]);
+        return [[[TYPES[type].many, ...ms.map(() => ''), ''], 'group'], ...hs.map(a => [[a.name, ...per.map(x => P(net(x, a))), P(net(t, a))]]),
+          [['Total ' + (type === 'income' ? 'income' : 'expenses'), ...per.map(x => P(sumType(b, x, type))), P(sumType(b, t, type))], 'total']]; };
+      T.push({ name: 'Month by month', head: ['Head', ...ms.map(m => monthName(m, 'short')), 'Total'], rows: [...block('income'), ...block('expense'),
+        [['Saved', ...per.map(x => P(sumType(b, x, 'income') - sumType(b, x, 'expense'))), P(sumType(b, t, 'income') - sumType(b, t, 'expense'))], 'total']] });
+    }
+    if (kind === 'journal') {
+      const es = b.posted.filter(e => e.date >= from && e.date <= to), s = es.reduce((x, e) => x + e.p, 0);
+      T.push({ name: 'Journal', head: ['Date', 'Details', 'Debit', 'Credit', 'Rs'], rows: [...es.map(e => [[e.date, e.description, b.acc[e.dr].name, b.acc[e.cr].name, P(e.p)]]), [['', es.length + ' entries', '', '', P(s)], 'total']] });
+    }
+    return T;
+  }
+  const monthName = (ym, m = 'long') => { const [y, n] = ym.split('-').map(Number); return new Date(y, n - 1, 1).toLocaleDateString('en-GB', { month: m, year: 'numeric' }); };
+
+  /* Things an accountant would query */
+  function review(b, now) {
+    const q = [], live = b.all.filter(e => !e.void);
+    const end = totals(b, '', now);
+    let D = 0, C = 0; for (const x of Object.values(totals(b, '', ''))) { D += x.dr; C += x.cr; }
+    if (D !== C) q.push({ t: 'Debits and credits differ', hard: true });
+    for (const e of b.bad) q.push({ t: `“${e.description || 'Entry'}” has a missing date or amount, so it is left out of the totals`, e, hard: true });
+    for (const e of live) {
+      if (e.orphan) q.push({ t: `“${e.description}” points to a head that no longer exists`, e, hard: true });
+      if (e.kind === 'expense' && /\bopening\s+bal/i.test(e.description)) q.push({ t: `“${e.description}” is counted as spending under ${b.acc[e.dr].name}. If it is money you already held, void it and set it as an opening balance.`, e });
+      if (e.date > now) q.push({ t: `“${e.description}” is dated in the future`, e });
+    }
+    const seen = {};
+    for (const e of [...live].reverse()) { const k = [e.date, e.dr, e.cr, e.p, e.description.trim().toLowerCase()].join('|'); if (seen[k]) q.push({ t: `“${e.description}” appears twice on the same day for the same amount`, e }); seen[k] = 1; }
+    for (const a of byType(b, 'asset')) if (net(end, a) < 0) q.push({ t: `${a.name} is below zero. Its opening balance or some money received has not been recorded.`, a });
+    return q;
+  }
+
+  return { TYPES, EQUITY, paisa, isDate, today, addMonth, monthEnd, dayBefore, monthsIn, monthName, open, totals, net, byType, sumType, money, statement, report, review };
+})();
+export default Core;

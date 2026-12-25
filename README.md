@@ -1,17 +1,25 @@
 # Family Expenses
 
-A simple, private, cloud-based app for a family to record daily **inflows** (income) and **outflows** (expenses).
-Works on any phone or computer browser and can be added to the home screen like an app.
+A private family account book: every member records spending, income and transfers from their own phone, with their own login.
 
-**Built with:** React + Vite (website), Supabase (database + logins), Recharts (charts), hosted on Vercel.
+**Built with:** React + Vite (website), Supabase (database + logins), hosted on Vercel.
 
 ## Features
-- Add / edit / delete entries: date, inflow or outflow, amount, category, cash/bank/card, note
-- Each entry records which family member added it
-- Dashboard: month inflow, outflow and balance; spending by category (donut chart); 6‑month trend; spending by member
-- Entries list grouped by day with filters (type, category, member, search) and **CSV export** for Excel
-- Manage categories (add, rename, archive, delete) and family settings (family name, currency)
-- Invite‑only: nobody outside the family can sign up or see the data
+- **Entries:** spent, received, or moved between accounts; each shows who added it and who last changed it. Entries are voided, not deleted, and can be restored
+- **Accounts:** cash, bank, loans and cards with opening balances; income and expense heads with monthly budgets
+- **Month closing:** locks that month and all earlier ones for everyone, enforced by the database
+- **Reports:** summary, ledger statement, month by month, trial balance, balance sheet and journal, each downloadable to Excel
+- **Backup:** one file saved to the phone that can restore everything, plus an automatic read-only copy for use without internet
+- **Invite-only:** nobody outside the family can sign up or see the data
+
+## Upgrading from version 1
+Do these in order. Existing entries stay as they are.
+1. In the version 1 app, export each month to CSV from **Entries** as a safety copy.
+2. Supabase → **SQL Editor → New query**: paste all of [`supabase/upgrade-v2.sql`](supabase/upgrade-v2.sql) and click **Run**. Version 1 keeps working after this.
+3. Merge the version 2 pull request. Vercel updates the website by itself.
+4. In the app, open **Accounts** and set the opening balances of Cash in hand and Bank account.
+
+Older entries marked cash or other are placed in Cash in hand; bank and card go to Bank account.
 
 ---
 
@@ -19,7 +27,7 @@ Works on any phone or computer browser and can be added to the home screen like 
 
 ### 1. Supabase (database)
 1. Create a project at [supabase.com](https://supabase.com), choosing the region closest to you. Save the database password.
-2. **SQL Editor → New query**: paste all of [`supabase/schema.sql`](supabase/schema.sql), then click **Run**.
+2. **SQL Editor → New query**: paste all of [`supabase/schema.sql`](supabase/schema.sql), then click **Run**. Do the same with [`supabase/upgrade-v2.sql`](supabase/upgrade-v2.sql).
 3. **Authentication → Sign In / Providers**: turn **off** "Allow new users to sign up" and keep **Email** enabled.
 4. **Project Settings → API** (or **Data API**): copy the **Project URL** and the **anon public** key.
 
@@ -41,7 +49,7 @@ Each person opens the email link, sets a password, then **adds the app to their 
 - iPhone (Safari): Share → *Add to Home Screen*
 - Android (Chrome): ⋮ menu → *Add to Home screen*
 
-Each person should open **More → My name** and set the name shown on their entries.
+Each person should open **Backup → Names** and set the name shown on their entries.
 
 ---
 
@@ -55,5 +63,5 @@ npm run dev
 ## Good to know
 - **Free tier:** Supabase and Vercel's free plans are more than enough for one family.
 - **Inactivity pause:** Supabase pauses free projects after about a week of no use. If that happens, open the Supabase dashboard and click **Restore project**.
-- **Backups:** Export each month as CSV from the **Entries** screen and keep the files, for example in Google Drive.
+- **Backups:** The free plan makes no automatic backups. Use **Backup → Save backup to phone** every week or two and keep a copy elsewhere, for example in Google Drive.
 - **The anon key is safe in the website:** access is protected by the Row‑Level Security rules in `schema.sql`. Only invited, logged‑in family members can read or write data.
