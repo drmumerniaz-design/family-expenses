@@ -50,7 +50,7 @@ export default function EntryForm({ app, entry, onClose, onCopy }) {
     if (!(p > 0)) return setErr('Enter an amount above zero, with no more than two decimals.')
     if (!dr || !cr) return setErr(`Choose “${FORM[kind][dr ? 'cr' : 'dr'][0]}”.`)
     if (dr === cr) return setErr('From and To must be different accounts.')
-    if (!C.isDate(f.date)) return setErr('Choose a date.')
+    if (!C.okDate(f.date)) return setErr('Choose a valid date, from the year 2000 on.')
     memo.set('last', { ...memo.get('last'), [kind]: { dr, cr } })
     const own = kind === 'income' ? dr : cr, head = kind === 'expense' ? dr : kind === 'income' ? cr : null
     send({ kind: KIND[kind], tx_date: f.date, amount: p / 100, note: f.note.trim() || null, account_id: num(own), category_id: num(head), to_account_id: kind === 'transfer' ? num(dr) : null }, `Saved: Rs ${rs(p)}`)

@@ -9,6 +9,9 @@ const key = clean(import.meta.env.VITE_SUPABASE_ANON_KEY)
 const hash = new URLSearchParams(window.location.hash.slice(1))
 export const arrivedFromEmailLink = ['invite', 'recovery'].includes(hash.get('type'))
 
+// An expired or already used email link comes back with an error instead of a login
+export const linkFailed = hash.has('error') || hash.has('error_code')
+
 export const isConfigured = Boolean(url && key && /^https:\/\//.test(url))
 export const configInfo = { url, hasKey: Boolean(key) }
 

@@ -75,7 +75,7 @@ export function makeBackup(rows) {
       ref: t.ref, date: t.tx_date, kind: t.kind, amount: t.amount, category: cat[t.category_id]?.name ?? null,
       account: acc[t.account_id].name, account_type: acc[t.account_id].type,
       to_account: acc[t.to_account_id]?.name ?? null, to_account_type: acc[t.to_account_id]?.type ?? null,
-      method: t.method, note: t.note, created_by: t.created_by, created_at: t.created_at, voided_at: t.voided_at,
+      note: t.note, created_by: t.created_by, created_at: t.created_at, voided_at: t.voided_at,
     })),
     closed_months: rows.closed_months.map(({ month, closing_balance }) => ({ month, closing_balance })),
   }
@@ -113,7 +113,7 @@ export function readBackup(text, rows) {
     if (d.app === 'expense-ledger') d = fromClaudeLedger(d)
     else if (d.app !== 'family-expenses') return null
     const ok = [d.accounts, d.categories, d.entries, d.closed_months].every(Array.isArray) &&
-      d.entries.every((e) => e.ref && Core.isDate(e.date) && Core.paisa(e.amount) > 0 && ['inflow', 'outflow', 'transfer'].includes(e.kind) && e.account)
+      d.entries.every((e) => e.ref && Core.okDate(e.date) && Core.paisa(e.amount) > 0 && ['inflow', 'outflow', 'transfer'].includes(e.kind) && e.account)
     if (!ok) return null
     const have = new Set(rows.transactions.map((t) => t.ref))
     return { data: d, missing: d.entries.filter((e) => !have.has(e.ref)).length }
@@ -177,7 +177,7 @@ export function explain(e) {
   if (/WRONG_CATEGORY/.test(m)) return 'That head does not match the kind of entry.'
   if (e?.code === '23505') return 'You already have one with this name.'
   if (/fetch|network|load failed/i.test(m)) return 'No connection. Please check the internet and try again.'
-  if (e?.code === '42501' || /JWT/i.test(m)) return 'Your login has expired. Sign out and sign in again.'
+  if (/JWT/i.test(m)) return 'Your login has expired. Sign out and sign in again.'
   return m
 }
 export const readAmount = (s) => {

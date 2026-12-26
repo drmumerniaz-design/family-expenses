@@ -12,22 +12,13 @@ A private family account book: every member records spending, income and transfe
 - **Backup:** one file saved to the phone that can restore everything, plus an automatic read-only copy for use without internet
 - **Invite-only:** nobody outside the family can sign up or see the data
 
-## Upgrading from version 1
-Do these in order. Existing entries stay as they are.
-1. In the version 1 app, export each month to CSV from **Entries** as a safety copy.
-2. Supabase → **SQL Editor → New query**: paste all of [`supabase/upgrade-v2.sql`](supabase/upgrade-v2.sql) and click **Run**. Version 1 keeps working after this.
-3. Merge the version 2 pull request. Vercel updates the website by itself.
-4. In the app, open **Accounts** and set the opening balances of Cash in hand and Bank account.
-
-Older entries marked cash or other are placed in Cash in hand; bank and card go to Bank account.
-
 ---
 
 ## Setup (one time, about 30 minutes)
 
 ### 1. Supabase (database)
 1. Create a project at [supabase.com](https://supabase.com), choosing the region closest to you. Save the database password.
-2. **SQL Editor → New query**: paste all of [`supabase/schema.sql`](supabase/schema.sql), then click **Run**. Do the same with [`supabase/upgrade-v2.sql`](supabase/upgrade-v2.sql).
+2. **SQL Editor → New query**: paste all of [`supabase/setup.sql`](supabase/setup.sql), then click **Run**. It stops by itself if entries are already recorded.
 3. **Authentication → Sign In / Providers**: turn **off** "Allow new users to sign up" and keep **Email** enabled.
 4. **Project Settings → API** (or **Data API**): copy the **Project URL** and the **anon public** key.
 
@@ -64,4 +55,4 @@ npm run dev
 - **Free tier:** Supabase and Vercel's free plans are more than enough for one family.
 - **Inactivity pause:** Supabase pauses free projects after about a week of no use. If that happens, open the Supabase dashboard and click **Restore project**.
 - **Backups:** The free plan makes no automatic backups. Use **Backup → Save backup to phone** every week or two and keep a copy elsewhere, for example in Google Drive.
-- **The anon key is safe in the website:** access is protected by the Row‑Level Security rules in `schema.sql`. Only invited, logged‑in family members can read or write data.
+- **The anon key is safe in the website:** access is protected by the Row‑Level Security rules in `setup.sql`. Only invited, logged‑in family members can read or write data.

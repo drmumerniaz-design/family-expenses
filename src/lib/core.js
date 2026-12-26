@@ -18,6 +18,7 @@ const Core = (() => {
     const [y, m, d] = s.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d));
     return t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
   };
+  const okDate = s => isDate(s) && s >= '2000-01-01'; // half-typed years such as 0002 are refused
   const pad = n => String(n).padStart(2, '0');
   const today = (d = new Date()) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const addMonth = (ym, n) => {
@@ -198,6 +199,6 @@ const Core = (() => {
     return q;
   }
 
-  return { TYPES, EQUITY, paisa, isDate, today, addMonth, monthEnd, dayBefore, monthsIn, monthName, open, totals, net, byType, sumType, money, statement, report, review };
+  return { TYPES, EQUITY, paisa, isDate, okDate, today, addMonth, monthEnd, dayBefore, monthsIn, monthName, open, totals, net, byType, sumType, money, statement, report, review };
 })();
 export default Core;

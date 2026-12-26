@@ -57,7 +57,7 @@ export function AccountForm({ app, account: a, onClose }) {
     if (Object.values(book.acc).some((x) => x.id !== a?.id && x.type === f.type && x.name.toLowerCase() === name.toLowerCase())) return setErr('You already have one with this name.')
     if (f.type === 'expense' && Number.isNaN(b)) return setErr('Enter the budget as a number.')
     if (money && Number.isNaN(o)) return setErr('Enter the balance as a number.')
-    if (money && o && !C.isDate(f.on)) return setErr('Choose the date of the opening balance.')
+    if (money && o && !C.okDate(f.on)) return setErr('Choose a valid date for the opening balance.')
     send(money ? { name, opening: o / 100, opened_on: o ? f.on : null } : f.type === 'expense' ? { name, budget: b ? b / 100 : null } : { name })
   }
   return (

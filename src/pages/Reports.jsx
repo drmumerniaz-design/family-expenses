@@ -21,7 +21,7 @@ export default function Reports({ app, start }) {
   const { book, names, toast } = app, now = C.today()
   const [f, setF] = useState({ kind: start?.account ? 'ledger' : 'summary', account: start?.account || C.byType(book, 'asset')[0]?.id || '', span: start?.dates ? 'own' : start?.account ? 'all' : 'month', from: start?.dates?.from || now.slice(0, 7) + '-01', to: start?.dates?.to || now })
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
-  const r = range(book, f.span, f), ok = C.isDate(r.from) && C.isDate(r.to) && r.from <= r.to
+  const r = range(book, f.span, f), ok = C.okDate(r.from) && C.okDate(r.to) && r.from <= r.to
   const to = atDate(f.kind) && r.to > now ? now : r.to
   const title = KINDS[f.kind] + (f.kind === 'ledger' ? ': ' + (book.acc[f.account]?.name || '') : '')
   const sub = ok ? (atDate(f.kind) ? 'As on ' + nice(to) : `${nice(r.from)} to ${nice(to)}`) : ''

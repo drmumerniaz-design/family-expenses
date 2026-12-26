@@ -44,9 +44,9 @@ export default function Books({ session }) {
   const book = useMemo(() => rows && openBooks(rows), [rows])
   const names = useMemo(() => Object.fromEntries((rows?.profiles || []).map((p) => [p.id, p.display_name])), [rows])
 
-  if (error && ['PGRST205', 'PGRST202', '42P01', '42703'].includes(error.code)) return (
+  if (error && ['PGRST205', 'PGRST202', '42501', '42P01', '42703'].includes(error.code)) return (
     <div className="center-screen"><div className="card narrow"><h2>One setup step is left</h2>
-      <p>The database needs the version 2 upgrade. In Supabase, open <b>SQL Editor</b>, paste the file <code>supabase/upgrade-v2.sql</code> and tap <b>Run</b>. Your entries stay as they are.</p>
+      <p>The database is not set up yet. In Supabase, open <b>SQL Editor</b>, paste the file <code>supabase/setup.sql</code> and tap <b>Run</b>.</p>
       <button className="main" onClick={refresh}>I have done it, try again</button></div></div>)
   if (!book) return <div className="center-screen">{error ? <div className="card narrow"><p className="err">{explain(error)}</p><button className="main" onClick={refresh}>Try again</button></div> : <p className="muted">Opening your books…</p>}</div>
 

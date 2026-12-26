@@ -11,7 +11,7 @@ export default function Home({ app }) {
   const t = C.totals(book, from, to), m = C.money(book, from, to), spent = C.sumType(book, t, 'expense')
   const heads = C.byType(book, 'expense').map((a) => ({ a, v: C.net(t, a) })).filter((x) => x.v || (x.a.budget && !x.a.archived)).sort((x, y) => y.v - x.v)
   const top = Math.max(1, ...heads.map((x) => Math.max(x.v, x.a.budget)))
-  const last = book.all.find((e) => !e.void), shut = month <= book.through
+  const last = book.all.find((e) => !e.void), future = month > now.slice(0, 7), shut = month <= book.through
   const noOpening = m.closing < 0 && !C.byType(book, 'asset').some((a) => a.opening)
   const line = (label, v, cls = '') => <div><span>{label}</span><span className={'num ' + cls}>{v}</span></div>
 
@@ -54,7 +54,7 @@ export default function Home({ app }) {
       </div>
       <div className="card row between" id="h-close">
         <div style={{ flex: '1 1 220px' }}><b>{shut ? 'Month closed' : 'Month open'}</b><br /><small>{shut ? 'Its entries cannot be changed until it is reopened.' : 'Close it once checked. That month and all earlier ones are then locked.'}</small></div>
-        <button disabled={!live} onClick={() => setAsking(true)}>{shut ? 'Reopen' : 'Close month'}</button>
+        <button disabled={!live || (future && !shut)} onClick={() => setAsking(true)}>{shut ? 'Reopen' : 'Close month'}</button>
       </div>
       {asking && <CloseMonth app={app} shut={shut} closing={m.closing} onClose={() => setAsking(false)} />}
     </section>
@@ -77,6 +77,7 @@ function CloseMonth({ app, shut, closing, onClose }) {
     <Sheet title={shut ? `Reopen ${name}?` : `Close ${name}?`} onClose={onClose} onSubmit={run}>
       {shut ? <p>This month and any later closed month can be changed again. Later opening balances will follow any change.</p>
         : <p>Closing money is <b>Rs {rs(closing)}</b> and becomes the next month's opening money. This month and all earlier months will be locked for everyone.</p>}
+      {!shut && month === C.today().slice(0, 7) && <p className="err">This month is not over. After closing, nobody can add today's spending until it is reopened.</p>}
       {!shut && hard > 0 && <p className="err">The check lists {hard} problem{hard > 1 && 's'} to fix first.</p>}
       {err && <p className="err" role="alert">{err}</p>}
       <button className="main" disabled={busy}>{shut ? 'Reopen' : 'Close month'}</button>

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { supabase } from '../supabaseClient'
+import { supabase, linkFailed } from '../supabaseClient'
 
 function explain(m) {
   if (/fetch|network/i.test(m)) return `${m} — the app cannot reach Supabase. Check VITE_SUPABASE_URL in Vercel and redeploy.`
@@ -12,7 +12,7 @@ export default function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState(null)
+  const [msg, setMsg] = useState(linkFailed ? { type: 'error', text: 'That email link has expired or was already used. Type your email and tap "Forgot password" to get a new one.' } : null)
 
   const signIn = async (e) => {
     e.preventDefault()
