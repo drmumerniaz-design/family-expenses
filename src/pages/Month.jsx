@@ -4,7 +4,7 @@ import { supabase } from '../supabaseClient'
 import { rs, nice, explain } from '../lib/books'
 import { Days, Sheet } from './ui'
 
-export default function Home({ app }) {
+export default function Month({ app }) {
   const { book, month, setMonth, live, openAccount, openLedger, go } = app
   const [asking, setAsking] = useState(false)
   const from = month + '-01', to = C.monthEnd(month), now = C.today()

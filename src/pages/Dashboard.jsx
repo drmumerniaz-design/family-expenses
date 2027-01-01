@@ -1,0 +1,59 @@
+import C from '../lib/core'
+import { nice, rs } from '../lib/books'
+
+/* Where things stand today: money, this month so far, and every ledger's balance. Reads only. */
+export default function Dashboard({ app }) {
+  const { book, go, openLedger } = app, now = C.today(), ym = now.slice(0, 7)
+  const end = C.totals(book, '', now), mon = C.totals(book, ym + '-01', now)
+  const have = C.byType(book, 'asset').filter((a) => !a.archived || C.net(end, a)), owe = C.byType(book, 'liability').filter((a) => C.net(end, a))
+  const money = C.sumType(book, end, 'asset'), owed = C.sumType(book, end, 'liability')
+  const inc = C.sumType(book, mon, 'income'), exp = C.sumType(book, mon, 'expense'), today = C.sumType(book, C.totals(book, now, now), 'expense')
+  const groups = ['asset', 'liability', 'equity', 'income', 'expense']
+    .map((type) => ({ type, rows: C.byType(book, type).map((a) => ({ a, v: end[a.id] ? end[a.id].dr - end[a.id].cr : 0 })).filter((x) => x.v) }))
+    .filter((g) => g.rows.length)
+  const all = groups.flatMap((g) => g.rows), dr = all.reduce((s, x) => s + Math.max(x.v, 0), 0), cr = all.reduce((s, x) => s + Math.max(-x.v, 0), 0)
+  const line = (label, v, cls = '') => <div><span>{label}</span><span className={'num ' + cls}>{v}</span></div>
+
+  return (
+    <section className="stack">
+      <div className="card" id="d-top">
+        <p className="soft">Money in hand today, {nice(now)}</p>
+        <p className={'big' + (money < 0 ? ' red' : '')}>Rs {rs(money)}</p>
+        <div className="sum" style={{ marginTop: 12 }}>
+          {have.map((a) => <div key={a.id}><span>{a.name}</span><span className={'num' + (C.net(end, a) < 0 ? ' red' : '')}>{rs(C.net(end, a))}</span></div>)}
+          {owe.map((a) => <div key={a.id}><span>Owed: {a.name}</span><span className="num">{rs(-C.net(end, a))}</span></div>)}
+          {line(owed ? 'Net worth' : 'Total', rs(money - owed), money - owed < 0 ? 'red' : '')}
+        </div>
+      </div>
+      <div className="card" id="d-month">
+        <div className="row between"><h3>{C.monthName(ym)} so far</h3><button className="link" onClick={() => go('month')}>Open month</button></div>
+        <div className="sum">
+          {line('Received', rs(inc), 'good')}
+          {line('Spent', rs(exp))}
+          {line(inc >= exp ? 'Saved' : 'Overspent', rs(inc - exp), inc < exp ? 'red' : '')}
+        </div>
+        <small>Spent today: Rs {rs(today)}</small>
+      </div>
+      <div className="card" id="d-ledgers">
+        <h3>All ledgers, balances today</h3>
+        {all.length === 0 ? <p className="soft">No entries yet. Tap “+ Add entry” to start.</p> : <>
+          <div className="scroll"><table>
+            <thead><tr><th>Ledger</th><th className="r">Debit</th><th className="r">Credit</th></tr></thead>
+            <tbody>
+              {groups.map((g) => [
+                <tr key={g.type} className="group"><td colSpan={3}>{g.type === 'equity' ? 'Opening balances' : C.TYPES[g.type].many}</td></tr>,
+                ...g.rows.map(({ a, v }) => (
+                  <tr key={a.id}>
+                    <td>{a.system ? a.name : <button className="link ledger" onClick={() => openLedger(a.id)}>{a.name}</button>}</td>
+                    <td className="r">{v > 0 ? rs(v) : ''}</td><td className="r">{v < 0 ? rs(-v) : ''}</td>
+                  </tr>)),
+              ])}
+              <tr className="total"><td>Total</td><td className="r">{rs(dr)}</td><td className="r">{rs(cr)}</td></tr>
+            </tbody>
+          </table></div>
+          <p className={dr === cr ? 'good' : 'err'} id="d-check">{dr === cr ? 'Balanced: debits equal credits.' : 'Not balanced. Open Check at the top.'}</p>
+        </>}
+      </div>
+    </section>
+  )
+}

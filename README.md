@@ -5,6 +5,7 @@ Separate, private account books for each family member. Everyone signs in on the
 **Built with:** React + Vite (website), Supabase (database + logins), hosted on Vercel.
 
 ## Features
+- **Dashboard:** money in hand today, the month so far, and every ledger's balance as a simple trial balance
 - **Entries:** spent, received, or moved between accounts; entries are voided, not deleted, and can be restored
 - **Accounts:** cash, bank, loans and cards with opening balances; income and expense heads with monthly budgets
 - **Month closing:** locks that month and all earlier ones in your books, enforced by the database

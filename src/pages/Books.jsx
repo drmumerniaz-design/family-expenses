@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import C from '../lib/core'
 import { explain, loadRows, openBooks, phoneCopy, rs } from '../lib/books'
-import Home from './Home'
+import Dashboard from './Dashboard'
+import Month from './Month'
 import Entries from './Entries'
 import EntryForm from './EntryForm'
 import Accounts, { AccountForm } from './Accounts'
@@ -9,7 +10,7 @@ import Reports from './Reports'
 import More from './More'
 import { Sheet } from './ui'
 
-const TABS = { home: 'Home', entries: 'Entries', accounts: 'Accounts', reports: 'Reports', more: 'Backup' }
+const TABS = { home: 'Home', month: 'Month', entries: 'Entries', accounts: 'Accounts', reports: 'Reports', more: 'Backup' }
 
 export default function Books({ session }) {
   const [rows, setRows] = useState(null), [live, setLive] = useState(false), [error, setError] = useState(null)
@@ -63,13 +64,14 @@ export default function Books({ session }) {
       {!live && <div id="notice" role="status">{error || !session ? 'Not connected. Showing the copy saved on this phone, read-only.' : 'Connecting… showing the copy saved on this phone.'}</div>}
       <header><h1>{rows.name}: expenses</h1><button id="check" className="link" onClick={() => setChecking(true)}>{review.length ? `Check: ${review.length} to review` : 'Check: all clear'}</button></header>
       <main>
-        {view === 'home' && <Home app={app} />}
+        {view === 'home' && <Dashboard app={app} />}
+        {view === 'month' && <Month app={app} />}
         {view === 'entries' && <Entries app={app} />}
         {view === 'accounts' && <Accounts app={app} />}
         {view === 'reports' && <Reports key={report?.n} app={app} start={report} />}
         {view === 'more' && <More app={app} />}
       </main>
-      {(view === 'home' || view === 'entries') && <button id="add" disabled={!live} onClick={() => app.openEntry()}>+ Add entry</button>}
+      {['home', 'month', 'entries'].includes(view) && <button id="add" disabled={!live} onClick={() => app.openEntry()}>+ Add entry</button>}
       <nav aria-label="Sections">{Object.entries(TABS).map(([v, n]) => <button key={v} aria-current={view === v ? 'page' : undefined} onClick={() => go(v)}>{n}</button>)}</nav>
       {entry !== undefined && <EntryForm key={entry ? entry.id || 'copy' : 'new'} app={app} entry={entry} onClose={() => setEntry(undefined)} onCopy={(e) => setEntry({ ...e, id: null, void: false })} />}
       {account !== undefined && <AccountForm app={app} account={account} onClose={() => setAccount(undefined)} />}

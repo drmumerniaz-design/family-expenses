@@ -31,7 +31,7 @@ export default function EntryForm({ app, entry, onClose, onCopy }) {
   const [f, setF] = useState(() => {
     const now = C.today(), kind = entry?.kind || 'expense'
     return { kind, ...(entry ? { dr: entry.dr, cr: entry.cr } : defaults(book, kind)), amount: entry ? String(entry.p / 100) : '', note: entry?.description || '',
-      date: old ? old.date : view === 'home' && month !== now.slice(0, 7) ? month + '-01' : now }
+      date: old ? old.date : view === 'month' && month !== now.slice(0, 7) ? month + '-01' : now }
   })
   const [err, setErr] = useState(null), [busy, setBusy] = useState(false)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })

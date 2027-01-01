@@ -178,7 +178,7 @@ export async function saveExcel(name, sheets) {
 /* ---------- words ---------- */
 export function explain(e) {
   const m = e?.message || String(e)
-  if (/MONTH_CLOSED/.test(m)) return `${Core.monthName(m.match(/\d{4}-\d{2}/)[0])} is closed. Reopen it on Home first.`
+  if (/MONTH_CLOSED/.test(m)) return `${Core.monthName(m.match(/\d{4}-\d{2}/)[0])} is closed. Reopen it under Month first.`
   if (/WRONG_CATEGORY/.test(m)) return 'That head does not match the kind of entry.'
   if (e?.code === '23505') return 'You already have one with this name.'
   if (/fetch|network|load failed/i.test(m)) return 'No connection. Please check the internet and try again.'
