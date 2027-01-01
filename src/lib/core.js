@@ -129,9 +129,12 @@ const Core = (() => {
 
   function statement(b, id, from, to) {
     const a = b.acc[id], s = TYPES[a.type].side;
-    const opening = net(totals(b, nominal(a) ? periodStart(from, 'month') : '', dayBefore(from)), a); // a nominal account starts each month at nil
+    let opening = net(totals(b, nominal(a) ? periodStart(from, 'month') : '', dayBefore(from)), a); // a nominal account starts each month at nil
+    const list = b.posted.filter(e => (e.dr === id || e.cr === id) && e.date >= from && e.date <= to);
+    /* an opening balance set on the first day shown is this account's own opening balance, not a movement */
+    if (list[0]?.opening && id !== EQUITY) { const e = list.shift(); opening += (e.dr === id ? e.p : -e.p) * s; }
     let run = opening, dr = 0, cr = 0;
-    const lines = b.posted.filter(e => (e.dr === id || e.cr === id) && e.date >= from && e.date <= to).map(e => {
+    const lines = list.map(e => {
       const D = e.dr === id ? e.p : 0, C = e.cr === id ? e.p : 0;
       dr += D; cr += C; run += (D - C) * s;
       return { e, other: b.acc[e.dr === id ? e.cr : e.dr], dr: D, cr: C, run };
