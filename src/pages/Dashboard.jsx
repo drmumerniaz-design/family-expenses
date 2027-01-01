@@ -5,8 +5,8 @@ import { nice, rs } from '../lib/books'
 export default function Dashboard({ app }) {
   const { book, go, openLedger } = app, now = C.today(), ym = now.slice(0, 7)
   const end = C.totals(book, '', now), mon = C.totals(book, ym + '-01', now)
-  const have = C.byType(book, 'asset').filter((a) => !a.archived || C.net(end, a)), owe = C.byType(book, 'liability').filter((a) => C.net(end, a))
-  const money = C.sumType(book, end, 'asset'), owed = C.sumType(book, end, 'liability')
+  const have = C.cash(book).filter((a) => !a.archived || C.net(end, a)), other = C.byType(book, 'asset').filter((a) => !a.money && C.net(end, a)), owe = C.byType(book, 'liability').filter((a) => C.net(end, a))
+  const money = C.sumMoney(book, end), assets = C.sumType(book, end, 'asset'), owed = C.sumType(book, end, 'liability')
   const inc = C.sumType(book, mon, 'income'), exp = C.sumType(book, mon, 'expense'), today = C.sumType(book, C.totals(book, now, now), 'expense')
   const groups = ['asset', 'liability', 'equity', 'income', 'expense']
     .map((type) => ({ type, rows: C.byType(book, type).map((a) => ({ a, v: end[a.id] ? end[a.id].dr - end[a.id].cr : 0 })).filter((x) => x.v) }))
@@ -21,8 +21,9 @@ export default function Dashboard({ app }) {
         <p className={'big' + (money < 0 ? ' red' : '')}>Rs {rs(money)}</p>
         <div className="sum" style={{ marginTop: 12 }}>
           {have.map((a) => <div key={a.id}><span>{a.name}</span><span className={'num' + (C.net(end, a) < 0 ? ' red' : '')}>{rs(C.net(end, a))}</span></div>)}
-          {owe.map((a) => <div key={a.id}><span>Owed: {a.name}</span><span className="num">{rs(-C.net(end, a))}</span></div>)}
-          {line(owed ? 'Net worth' : 'Total', rs(money - owed), money - owed < 0 ? 'red' : '')}
+          {other.map((a) => <div key={a.id}><span>Asset: {a.name}</span><span className={'num' + (C.net(end, a) < 0 ? ' red' : '')}>{rs(C.net(end, a))}</span></div>)}
+          {owe.map((a) => <div key={a.id}><span>Liability: {a.name}</span><span className="num">{rs(-C.net(end, a))}</span></div>)}
+          {line(owed || other.length ? 'Net worth (assets less liabilities)' : 'Total', rs(assets - owed), assets - owed < 0 ? 'red' : '')}
         </div>
       </div>
       <div className="card" id="d-month">

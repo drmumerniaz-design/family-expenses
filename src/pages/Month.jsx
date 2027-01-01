@@ -12,7 +12,7 @@ export default function Month({ app }) {
   const heads = C.byType(book, 'expense').map((a) => ({ a, v: C.net(t, a) })).filter((x) => x.v || (x.a.budget && !x.a.archived)).sort((x, y) => y.v - x.v)
   const top = Math.max(1, ...heads.map((x) => Math.max(x.v, x.a.budget)))
   const last = book.all.find((e) => !e.void), future = month > now.slice(0, 7), shut = month <= book.through
-  const noOpening = m.closing < 0 && !C.byType(book, 'asset').some((a) => a.opening)
+  const noOpening = m.closing < 0 && !C.cash(book).some((a) => a.opening)
   const line = (label, v, cls = '') => <div><span>{label}</span><span className={'num ' + cls}>{v}</span></div>
 
   return (
@@ -30,7 +30,8 @@ export default function Month({ app }) {
           {m.brought !== 0 && line('Opening balances set', rs(m.brought))}
           {line('Received', (m.received ? '+' : '') + rs(m.received), 'good')}
           {line('Paid for expenses', rs(-m.paid))}
-          {m.loans !== 0 && line('Loans and cards, net', rs(m.loans))}
+          {m.loans !== 0 && line('Liabilities, net', rs(m.loans))}
+          {m.assets !== 0 && line('Other assets, net', rs(m.assets))}
           {line('Closing money', rs(m.closing), m.closing < 0 ? 'red' : '')}
         </div>
         {noOpening && <><p style={{ marginTop: 10 }}>This is below zero because the money you started with is not recorded.</p>

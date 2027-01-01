@@ -32,7 +32,7 @@ export async function loadRows() {
 /* Database rows → double entry: spending debits the category and credits the account it was paid from. */
 export function openBooks(rows) {
   const ledgers = {}, expenses = {}, periods = {}
-  for (const a of rows.accounts) ledgers['a' + a.id] = { name: a.name, type: a.type, opening: a.opening, openedOn: a.opened_on, archived: a.archived }
+  for (const a of rows.accounts) ledgers['a' + a.id] = { name: a.name, type: a.type, money: a.money, opening: a.opening, openedOn: a.opened_on, archived: a.archived }
   for (const c of rows.categories) ledgers['c' + c.id] = { name: c.name, type: TYPE[c.kind], budget: c.budget, archived: c.archived }
   for (const t of rows.transactions) {
     const head = t.category_id ? 'c' + t.category_id : 'missing', acc = 'a' + t.account_id
@@ -70,7 +70,7 @@ export function makeBackup(rows) {
   const acc = Object.fromEntries(rows.accounts.map((a) => [a.id, a])), cat = Object.fromEntries(rows.categories.map((c) => [c.id, c]))
   return {
     app: 'family-expenses', format: 2, savedAt: new Date().toISOString(),
-    accounts: rows.accounts.map(({ name, type, opening, opened_on, archived }) => ({ name, type, opening, opened_on, archived })),
+    accounts: rows.accounts.map(({ name, type, money, opening, opened_on, archived }) => ({ name, type, money: money !== false, opening, opened_on, archived })),
     categories: rows.categories.map(({ name, kind, budget, archived }) => ({ name, kind, budget, archived })),
     entries: rows.transactions.map((t) => ({
       ref: t.ref, date: t.tx_date, kind: t.kind, amount: t.amount, category: cat[t.category_id]?.name ?? null,

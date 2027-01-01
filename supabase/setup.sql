@@ -48,6 +48,7 @@ create table public.accounts (
   owner      uuid not null default auth.uid() references public.profiles (id) on delete cascade,
   name       text not null check (length(trim(name)) > 0),
   type       text not null check (type in ('asset', 'liability')),
+  money      boolean not null default true, -- an asset that is cash, bank or wallet; false for other assets (lent, invested, owned)
   opening    numeric(14, 2) not null default 0,
   opened_on  date check (opened_on >= '2000-01-01'),
   archived   boolean not null default false,
@@ -185,9 +186,9 @@ declare n integer; me uuid := auth.uid();
 begin
   if me is null then raise exception 'NOT_SIGNED_IN' using errcode = 'P0001'; end if;
 
-  insert into public.accounts as a (name, type, opening, opened_on, archived)
-  select x.name, x.type, coalesce(x.opening, 0), x.opened_on, coalesce(x.archived, false)
-    from jsonb_to_recordset(b -> 'accounts') as x (name text, type text, opening numeric, opened_on date, archived boolean)
+  insert into public.accounts as a (name, type, money, opening, opened_on, archived)
+  select x.name, x.type, coalesce(x.money, true), coalesce(x.opening, 0), x.opened_on, coalesce(x.archived, false)
+    from jsonb_to_recordset(b -> 'accounts') as x (name text, type text, money boolean, opening numeric, opened_on date, archived boolean)
   on conflict (owner, name, type) do update set opening = excluded.opening, opened_on = excluded.opened_on
     where a.opening = 0 and excluded.opening <> 0;
 
