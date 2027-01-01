@@ -26,8 +26,8 @@ function Item({ e, app }) {
   const { book, openEntry } = app, inc = e.kind === 'income'
   const head = book.acc[inc ? e.cr : e.dr], other = book.acc[inc ? e.dr : e.cr]
   const due = other.type === 'liability', pre = other.type === 'asset' && !other.money // an expense not paid in money
-  const line = e.kind === 'transfer' ? (head.type === 'liability' && other.money ? `Paid ${head.name} from ${other.name}` : head.head && other.money ? `Advance to ${head.name} from ${other.name}` : `${other.name} to ${head.name}`)
-    : inc ? `${head.name}, into ${other.name}` : `${head.name}, ${due ? 'not yet paid: ' : pre ? 'from advance: ' : 'from '}${other.name}`
+  const line = e.rev ? `Journal: debit ${book.acc[e.dr].name}, credit ${book.acc[e.cr].name}` : e.kind === 'transfer' ? (head.type === 'liability' && other.money ? `Paid ${head.name} from ${other.name}` : head.money && other.type === 'asset' && !other.money ? `Received ${other.name} into ${head.name}` : head.head && head.type === 'asset' && other.money ? `Advance to ${head.name} from ${other.name}` : `${other.name} to ${head.name}`)
+    : inc ? `${head.name}, ${other.money || other.type !== 'asset' ? 'into' : 'not yet received:'} ${other.name}` : `${head.name}, ${due ? 'not yet paid: ' : pre ? 'from advance: ' : 'from '}${other.name}`
   return (
     <button className={'item' + (e.void ? ' void' : '')} onClick={() => openEntry(e)}>
       <strong>{e.description || head.name}</strong>

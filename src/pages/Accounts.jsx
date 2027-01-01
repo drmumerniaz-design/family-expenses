@@ -8,14 +8,14 @@ const ADD = { asset: 'Add a money account', other: 'Add another asset', liabilit
 
 export default function Accounts({ app }) {
   const { book, live, openAccount, openLedger } = app, now = C.today()
-  const end = C.totals(book, '', now), mon = C.totals(book, now.slice(0, 7) + '-01', now)
+  const end = C.totals(book, '', now), mon = C.totals(book, now.slice(0, 7) + '-01', now), year = C.totals(book, C.periodStart(now, 'year'), now)
   const Row = ({ a }) => {
-    const flow = a.type === 'income' || a.type === 'expense', v = C.net(end, a)
+    const flow = C.nominal(a), v = C.net(flow ? mon : end, a) // a nominal head is closed each month; a real account carries forward
     return (
       <div className="acc">
         <button className="item" onClick={() => openLedger(a.id)}>
           <strong><span className="code">{a.code}</span> {a.name}</strong><span className={'num' + (!flow && v < 0 ? ' red' : '')}>{rs(v)}</span>
-          {flow ? <small>{rs(C.net(mon, a))} this month{a.budget > 0 && `, budget ${rs(a.budget)}`}</small> : (a.head || a.opening !== 0) && <small>{[a.head && `${a.type === 'liability' ? 'Outstanding' : 'Prepaid'} for ${book.acc[a.head].name}`, a.opening !== 0 && `Opened with ${rs(a.opening)} on ${nice(a.openedOn)}`].filter(Boolean).join('. ')}</small>}
+          {flow ? <small>{rs(C.net(year, a))} this year{a.budget > 0 && `, monthly budget ${rs(a.budget)}`}</small> : (a.head || a.opening !== 0) && <small>{[a.head && `${a.type === 'liability' ? 'Outstanding' : book.acc[a.head].type === 'income' ? 'Receivable' : 'Prepaid'} for ${book.acc[a.head].name}`, a.opening !== 0 && `Opened with ${rs(a.opening)} on ${nice(a.openedOn)}`].filter(Boolean).join('. ')}</small>}
         </button>
         {!a.system && <button className="link" disabled={!live} aria-label={'Edit ' + a.name} onClick={() => openAccount(a)}>Edit</button>}
       </div>
@@ -31,7 +31,7 @@ export default function Accounts({ app }) {
           : [[type, '', on]]
         return (
           <div className="card" key={type} id={'k-' + type}>
-            <div className="row between"><h3>{C.TYPES[type].many}</h3><b className="num">{rs(C.sumType(book, end, type))}</b></div>
+            <div className="row between"><h3>{C.TYPES[type].many}{(type === 'income' || type === 'expense') && <small> this month</small>}</h3><b className="num">{rs(C.sumType(book, type === 'income' || type === 'expense' ? mon : end, type))}</b></div>
             {parts.map(([kind, label, rows]) => (
               <div key={kind} className="part">
                 {label && <small>{label}</small>}
@@ -53,6 +53,7 @@ export function AccountForm({ app, account, onClose }) {
     on: a?.openedOn || (first?.date || C.today()).slice(0, 7) + '-01' })
   const [err, setErr] = useState(null), [busy, setBusy] = useState(false)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value }), type = f.type === 'other' ? 'asset' : f.type, money = type === 'asset' || type === 'liability', canLink = f.type === 'liability' || f.type === 'other'
+  const linkTypes = f.type === 'liability' ? ['expense'] : ['expense', 'income']
   const RANGE = { asset: '1001 to 1199', other: '1201 to 1999', liability: '2001 to 2999', income: '4001 to 4999', expense: '5001 to 5999' }
   const send = async (row) => {
     setBusy(true); setErr(null)
@@ -82,7 +83,7 @@ export function AccountForm({ app, account, onClose }) {
         <option value="asset">Asset: money (cash, bank, wallet)</option><option value="other">Asset: other (money lent, investment, things owned)</option>
         <option value="liability">Liability (loan, card, money you owe)</option></select></label>
       <label>Account code ({RANGE[f.type]})<input id="c-code" inputMode="numeric" maxLength={4} autoComplete="off" placeholder="Given automatically" value={f.code} onChange={set('code')} /></label>
-      {canLink && <label>{f.type === 'liability' ? 'Outstanding (payable) account of this expense head' : 'Prepaid (advance) account of this expense head'}<select id="c-head" value={f.head} onChange={set('head')}><option value="">Not linked to a head</option><AccountOptions book={book} types={['expense']} keep={a?.head} /></select></label>}
+      {canLink && <label>{f.type === 'liability' ? 'Outstanding (payable) account of this expense head' : 'Prepaid account of this expense head, or receivable of this income head'}<select id="c-head" value={f.head} onChange={set('head')}><option value="">Not linked to a head</option><AccountOptions book={book} types={linkTypes} keep={a?.head} /></select></label>}
       {f.type === 'expense' && <label>Monthly budget (Rs, optional)<input id="c-budget" inputMode="decimal" autoComplete="off" value={f.budget} onChange={set('budget')} /></label>}
       {money && <div className="two">
         <label>{f.type === 'asset' ? 'Balance at the start (Rs)' : f.type === 'other' ? 'Value at the start (Rs)' : 'Owed at the start (Rs)'}<input id="c-opening" inputMode="decimal" autoComplete="off" value={f.opening} onChange={set('opening')} /></label>

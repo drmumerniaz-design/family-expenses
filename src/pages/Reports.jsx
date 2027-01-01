@@ -3,8 +3,8 @@ import C from '../lib/core'
 import { fileName, nice, saveExcel } from '../lib/books'
 import { AccountOptions, Table } from './ui'
 
-const KINDS = { summary: 'Summary', ledger: 'Ledger statement', months: 'Month by month', trial: 'Trial balance', sheet: 'Balance sheet', dues: 'Outstanding and prepaid', journal: 'Journal, every entry' }
-const atDate = (k) => k === 'trial' || k === 'sheet'
+const KINDS = { summary: 'Summary', ie: 'Income and expenditure', ledger: 'Ledger statement', months: 'Month by month', trial: 'Trial balance', sheet: 'Balance sheet', dues: 'Outstanding and prepaid', journal: 'Journal, every entry' }
+const atDate = (k) => k === 'trial' || k === 'sheet' || k === 'ie'
 
 function range(book, span, own) {
   const now = C.today(), ym = now.slice(0, 7), y = +now.slice(0, 4)
@@ -46,6 +46,6 @@ export default function Reports({ app, start }) {
 export function fullExcel(book, name) {
   const p = book.posted, now = C.today(), from = p[0]?.date || now, end = p.at(-1)?.date || now, to = end > now ? end : now, used = C.totals(book, '', '')
   const one = (kind, name, account) => ({ tab: account ? C.tag(book.acc[account]) : name, title: name, sub: atDate(kind) ? 'As on ' + to : `${from} to ${to}`, tables: C.report(book, kind, { from, to, account }) })
-  return saveExcel(`Expenses_${fileName(name)}_full_${now}.xlsx`, [...['summary', 'months', 'trial', 'sheet', 'dues', 'journal'].map((k) => one(k, KINDS[k])),
+  return saveExcel(`Expenses_${fileName(name)}_full_${now}.xlsx`, [...['summary', 'ie', 'months', 'trial', 'sheet', 'dues', 'journal'].map((k) => one(k, KINDS[k])),
     ...Object.values(book.acc).filter((a) => used[a.id]).map((a) => one('ledger', 'Ledger: ' + C.tag(a), a.id))])
 }

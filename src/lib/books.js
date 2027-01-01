@@ -36,8 +36,9 @@ export function openBooks(rows) {
   for (const c of rows.categories) ledgers['c' + c.id] = { name: c.name, type: TYPE[c.kind], budget: c.budget, archived: c.archived, code: c.code }
   for (const t of rows.transactions) {
     const head = t.category_id ? 'c' + t.category_id : 'missing', acc = 'a' + t.account_id
-    const [dr, cr] = t.kind === 'transfer' ? ['a' + t.to_account_id, acc] : t.kind === 'inflow' ? [acc, head] : [head, acc]
-    expenses[t.id] = { date: t.tx_date, amount: t.amount, description: t.note, dr, cr, void: !!t.voided_at, createdAt: t.created_at }
+    let [dr, cr] = t.kind === 'transfer' ? ['a' + t.to_account_id, acc] : t.kind === 'inflow' ? [acc, head] : [head, acc]
+    if (t.reversed && t.kind !== 'transfer') [dr, cr] = [cr, dr] // a journal entry that credits an expense head or debits an income head
+    expenses[t.id] = { date: t.tx_date, amount: t.amount, description: t.note, dr, cr, void: !!t.voided_at, rev: !!t.reversed, createdAt: t.created_at }
   }
   for (const m of rows.closed_months) periods[m.month] = { status: 'closed' }
   return Core.open({ ledgers, expenses, periods })
@@ -70,13 +71,13 @@ export function makeBackup(rows) {
   const acc = Object.fromEntries(rows.accounts.map((a) => [a.id, a])), cat = Object.fromEntries(rows.categories.map((c) => [c.id, c]))
   return {
     app: 'family-expenses', format: 2, savedAt: new Date().toISOString(),
-    accounts: rows.accounts.map(({ name, type, money, opening, opened_on, archived, head_id }) => ({ name, type, money: money !== false, opening, opened_on, archived, head: cat[head_id]?.name ?? null })),
+    accounts: rows.accounts.map(({ name, type, money, opening, opened_on, archived, head_id }) => ({ name, type, money: money !== false, opening, opened_on, archived, head: cat[head_id]?.name ?? null, head_kind: cat[head_id]?.kind ?? null })),
     categories: rows.categories.map(({ name, kind, budget, archived }) => ({ name, kind, budget, archived })),
     entries: rows.transactions.map((t) => ({
       ref: t.ref, date: t.tx_date, kind: t.kind, amount: t.amount, category: cat[t.category_id]?.name ?? null,
       account: acc[t.account_id].name, account_type: acc[t.account_id].type,
       to_account: acc[t.to_account_id]?.name ?? null, to_account_type: acc[t.to_account_id]?.type ?? null,
-      note: t.note, created_by: t.created_by, created_at: t.created_at, voided_at: t.voided_at,
+      note: t.note, reversed: !!t.reversed, created_by: t.created_by, created_at: t.created_at, voided_at: t.voided_at,
     })),
     closed_months: rows.closed_months.map(({ month, closing_balance }) => ({ month, closing_balance })),
   }
@@ -181,7 +182,7 @@ export function explain(e) {
   if (/MONTH_CLOSED/.test(m)) return `${Core.monthName(m.match(/\d{4}-\d{2}/)[0])} is closed. Reopen it under Month first.`
   if (/WRONG_CATEGORY/.test(m)) return 'That head does not match the kind of entry.'
   if (/BAD_CODE/.test(m)) { const [, lo, hi] = m.match(/BAD_CODE (\d+) (\d+)/) || []; return `For this kind the code must be from ${lo} to ${hi}.` }
-  if (/BAD_LINK/.test(m)) return 'Only a liability or a non-money asset can be linked, and only to an expense head.'
+  if (/BAD_LINK/.test(m)) return 'A liability links to an expense head. A non-money asset links to an expense head (prepaid) or an income head (receivable).'
   if (e?.code === '23505') return /code_key/.test(m) ? 'Another account or head already has this code.' : /head_key/.test(m) ? 'That expense head already has a linked account of this kind.' : 'You already have one with this name.'
   if (/fetch|network|load failed/i.test(m)) return 'No connection. Please check the internet and try again.'
   if (/JWT/i.test(m)) return 'Your login has expired. Sign out and sign in again.'
