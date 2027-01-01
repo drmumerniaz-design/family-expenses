@@ -26,25 +26,12 @@ export default function App() {
     return () => sub.subscription.unsubscribe()
   }, [])
 
-  if (!isConfigured) {
-    return (
-      <div className="center-screen">
-        <div className="card narrow">
-          <h2>Setup needed</h2>
-          <p>
-            The app is not connected to Supabase yet. Add <code>VITE_SUPABASE_URL</code> and{' '}
-            <code>VITE_SUPABASE_ANON_KEY</code> as environment variables (in Vercel: Settings →
-            Environment Variables), then go to Deployments → ⋯ → <b>Redeploy</b>.
-          </p>
-          <p className="muted small">
-            Detected URL: <code>{configInfo.url || '(missing)'}</code> · key: {configInfo.hasKey ? 'present' : '(missing)'}
-          </p>
-        </div>
-      </div>
-    )
-  }
-
-  if (loadingAuth) return <div className="center-screen muted">Loading…</div>
+  if (!isConfigured) return (
+    <main className="gate"><div className="panel"><h2>Setup needed</h2>
+      <p>The app is not connected to Supabase yet. Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> as environment variables (in Vercel: Settings, Environment Variables), then open Deployments and choose <b>Redeploy</b>.</p>
+      <p className="soft">Address found: <code>{configInfo.url || '(missing)'}</code>. Key: {configInfo.hasKey ? 'present' : '(missing)'}.</p></div></main>
+  )
+  if (loadingAuth) return <main className="gate late"><p className="soft">Opening…</p></main> // shown only when it takes longer than a moment
   if (!session) return offline ? <Books session={null} /> : <Login />
   if (needsPassword) return <SetPassword onDone={() => setNeedsPassword(false)} />
 

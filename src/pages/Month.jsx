@@ -1,71 +1,70 @@
 import { useState } from 'react'
 import C from '../lib/core'
 import { supabase } from '../supabaseClient'
-import { rs, nice, explain } from '../lib/books'
-import { Days, Sheet } from './ui'
+import { explain, nice, rs } from '../lib/books'
+import { monthOnly } from '../lib/view'
+import { MonthBars, Pace } from '../ui/Charts'
+import { Heads, Three } from '../ui/Figures'
+import { Icon } from '../ui/Icon'
+import { Item } from '../ui/Lists'
+import { Sheet } from '../ui/Sheet'
+import { MonthSheet, Top } from '../ui/Top'
 
+/* One month: what came in, where it went, how it compares, and closing it. */
 export default function Month({ app }) {
-  const { book, month, setMonth, live, openAccount, openLedger, go } = app
-  const [asking, setAsking] = useState(false)
-  const from = month + '-01', to = C.monthEnd(month), now = C.today()
-  const t = C.totals(book, from, to), m = C.money(book, from, to), spent = C.sumType(book, t, 'expense')
-  const heads = C.byType(book, 'expense').map((a) => ({ a, v: C.net(t, a) })).filter((x) => x.v || (x.a.budget && !x.a.archived)).sort((x, y) => y.v - x.v)
-  const top = Math.max(1, ...heads.map((x) => Math.max(x.v, x.a.budget)))
-  const last = book.all.find((e) => !e.void), future = month > now.slice(0, 7), shut = month <= book.through
-  const noOpening = m.closing < 0 && !C.cash(book).some((a) => a.opening)
+  const { book, month, setMonth, live, go } = app
+  const [asking, setAsking] = useState(false), [choosing, setChoosing] = useState(false)
+  const from = month + '-01', to = C.monthEnd(month), cur = C.today().slice(0, 7), before = C.addMonth(month, -1)
+  const t = C.totals(book, from, to), m = C.money(book, from, to), spent = C.sumType(book, t, 'expense'), list = book.all.filter((e) => !e.void && e.date.startsWith(month))
+  const future = month > cur, shut = month <= book.through, newest = book.all.find((e) => !e.void)
+  const last = month > cur ? month : month > C.addMonth(cur, -6) ? cur : month // the six months shown end here
+  const compare = spent > 0 || C.sumType(book, C.totals(book, before + '-01', C.monthEnd(before)), 'expense') > 0
   const line = (label, v, cls = '') => <div><span>{label}</span><span className={'num ' + cls}>{v}</span></div>
 
-  return (
-    <section className="stack">
-      <div className="month">
-        <button onClick={() => setMonth(C.addMonth(month, -1))} aria-label="Previous month">‹</button>
-        <h2>{C.monthName(month)}</h2>
-        <button onClick={() => setMonth(C.addMonth(month, 1))} aria-label="Next month">›</button>
+  return <>
+    <Top app={app} title={C.monthName(month)} />
+    <div className="two-up">
+      <div>
+        <section className="panel" id="h-top">
+          <div className="month-nav">
+            <button className="round" aria-label="Previous month" onClick={() => setMonth(C.addMonth(month, -1))}><Icon n="caret-left" size={18} /></button>
+            <MonthBars book={book} month={month} last={last} onPick={setMonth} />
+            <button className="round" aria-label="Next month" onClick={() => setMonth(C.addMonth(month, 1))}><Icon n="caret-right" size={18} /></button>
+          </div>
+          <Three received={C.sumType(book, t, 'income')} spent={spent} />
+          <button className="link" onClick={() => setChoosing(true)}>Go to another month</button>
+        </section>
+        <section className="panel" id="h-heads"><div className="head"><h2>Where it went</h2></div>
+          <Heads app={app} from={from} to={to} />
+          {spent === 0 && <p className="soft">Nothing spent in {C.monthName(month)}.{!list.length && newest && newest.date.slice(0, 7) !== month && <> <button className="link" onClick={() => setMonth(newest.date.slice(0, 7))}>Go to the last entry, {nice(newest.date)}</button></>}</p>}</section>
+        {compare && !future && <section className="panel"><div className="head"><h2>Spending through the month</h2></div><Pace book={book} month={month} /></section>}
       </div>
-      <div className="card" id="h-top">
-        <p className="soft">Spent{month === now.slice(0, 7) && ` this month, Rs ${rs(C.sumType(book, C.totals(book, now, now), 'expense'))} today`}</p>
-        <p className="big">Rs {rs(spent)}</p>
-        <div className="sum" style={{ marginTop: 12 }}>
-          {line('Opening money', rs(m.opening))}
-          {m.brought !== 0 && line('Opening balances set', rs(m.brought))}
-          {line('Received', (m.received ? '+' : '') + rs(m.received), 'good')}
-          {line('Paid for expenses', rs(-m.paid))}
-          {m.loans !== 0 && line('Liabilities, net', rs(m.loans))}
-          {m.assets !== 0 && line('Other assets, net', rs(m.assets))}
-          {line('Closing money', rs(m.closing), m.closing < 0 ? 'red' : '')}
-        </div>
-        {noOpening && <><p style={{ marginTop: 10 }}>This is below zero because the money you started with is not recorded.</p>
-          <button className="link" onClick={() => go('accounts')}>Set opening balances under Accounts</button></>}
+      <div>
+        <section className="panel" id="h-money"><div className="head"><h2>Cash and bank</h2></div>
+          <div className="sum">
+            {line('Opening money', rs(m.opening))}
+            {m.brought !== 0 && line('Opening balances set', rs(m.brought))}
+            {line('Received', (m.received > 0 ? '+' : '') + rs(m.received))}
+            {line('Paid for expenses', rs(-m.paid))}
+            {m.loans !== 0 && line('Liabilities, net', rs(m.loans))}
+            {m.assets !== 0 && line('Other assets, net', rs(m.assets))}
+            {line('Closing money', rs(m.closing), m.closing < 0 ? 'red' : '')}
+          </div></section>
+        <section className="panel" id="h-last"><div className="head"><h2>Entries</h2><button className="link" onClick={() => go('entries', { q: '', acc: '', kind: '', month })}>{list.length > 5 ? `See all ${list.length}` : 'Search entries'}</button></div>
+          <div>{list.slice(0, 5).map((e) => <Item key={e.id} e={e} app={app} dated />)}</div>{!list.length && <p className="soft">No entries in {C.monthName(month)}.</p>}</section>
+        <section className="panel close" id="h-close"><Icon n={shut ? 'lock-simple' : 'lock-simple-open'} size={24} />
+          <p><b>{shut ? 'Month closed' : 'Month open'}</b><small>{shut ? 'Its entries cannot be changed until it is reopened.' : 'Closing locks it and every earlier month.'}</small></p>
+          <button className="btn" disabled={!live || (future && !shut)} onClick={() => setAsking(true)}>{shut ? 'Reopen' : 'Close month'}</button></section>
       </div>
-      <div className="card" id="h-heads">
-        <h3>Where it went</h3>
-        {heads.map(({ a, v }) => (
-          <button key={a.id} className="bar" onClick={() => openLedger(a.id, { from, to })}>
-            <span>{a.name}</span><span className="num">{rs(v)}</span>
-            <i><b className={a.budget && v > a.budget ? 'over' : ''} style={{ width: (Math.max(0, v) / top) * 100 + '%' }} />{a.budget > 0 && <u style={{ left: `min(${(a.budget / top) * 100}%, calc(100% - 4px))` }} />}</i>
-            {a.budget > 0 && <small style={{ gridColumn: '1/-1' }}>{v > a.budget ? `Rs ${rs(v - a.budget)} over the budget of ${rs(a.budget)}` : `Rs ${rs(a.budget - v)} left of ${rs(a.budget)}`}</small>}
-          </button>
-        ))}
-        {!heads.length && <p className="soft">Nothing spent in {C.monthName(month)}.</p>}
-        {!heads.length && last && last.date.slice(0, 7) !== month && <button className="link" onClick={() => setMonth(last.date.slice(0, 7))}>Go to the last entry, {nice(last.date)}</button>}
-      </div>
-      <div className="card" id="h-last">
-        <div className="row between"><h3>Latest entries</h3><button className="link" onClick={() => go('entries')}>See all</button></div>
-        <Days app={app} list={book.all.filter((e) => !e.void && e.date.startsWith(month)).slice(0, 6)} />
-      </div>
-      <div className="card row between" id="h-close">
-        <div style={{ flex: '1 1 220px' }}><b>{shut ? 'Month closed' : 'Month open'}</b><br /><small>{shut ? 'Its entries cannot be changed until it is reopened.' : 'Close it once checked. That month and all earlier ones are then locked.'}</small></div>
-        <button disabled={!live || (future && !shut)} onClick={() => setAsking(true)}>{shut ? 'Reopen' : 'Close month'}</button>
-      </div>
-      {asking && <CloseMonth app={app} shut={shut} closing={m.closing} onClose={() => setAsking(false)} />}
-    </section>
-  )
+    </div>
+    {choosing && <MonthSheet book={book} value={month} onPick={(ym) => { setMonth(ym); setChoosing(false) }} onClose={() => setChoosing(false)} />}
+    {asking && <CloseMonth app={app} shut={shut} closing={m.closing} onClose={() => setAsking(false)} />}
+  </>
 }
 
 function CloseMonth({ app, shut, closing, onClose }) {
-  const { month, refresh, toast, book } = app, name = C.monthName(month)
+  const { month, refresh, toast, review } = app, name = C.monthName(month), hard = review.filter((q) => q.hard).length
   const [err, setErr] = useState(null), [busy, setBusy] = useState(false)
-  const hard = C.review(book, C.today()).filter((q) => q.hard).length
   const run = async () => {
     setBusy(true)
     const { error } = shut ? await supabase.rpc('reopen_month', { m: month })
@@ -75,13 +74,12 @@ function CloseMonth({ app, shut, closing, onClose }) {
     await refresh(); toast(`${name} ${shut ? 'reopened' : 'closed'}`); onClose()
   }
   return (
-    <Sheet title={shut ? `Reopen ${name}?` : `Close ${name}?`} onClose={onClose} onSubmit={run}>
+    <Sheet title={shut ? `Reopen ${name}?` : `Close ${name}?`} onClose={onClose} onSubmit={run} foot={<button className="btn main" disabled={busy}>{shut ? 'Reopen' : 'Close month'}</button>}>
       {shut ? <p>This month and any later closed month can be changed again. Later opening balances will follow any change.</p>
         : <p>Closing money is <b>Rs {rs(closing)}</b> and becomes the next month's opening money. This month and all earlier months will be locked.</p>}
-      {!shut && month === C.today().slice(0, 7) && <p className="err">This month is not over. After closing, nobody can add today's spending until it is reopened.</p>}
-      {!shut && hard > 0 && <p className="err">The check lists {hard} problem{hard > 1 && 's'} to fix first.</p>}
+      {!shut && month === C.today().slice(0, 7) && <p className="warn">{monthOnly(month)} is not over. After closing, nothing more can be added to it until it is reopened.</p>}
+      {!shut && hard > 0 && <p className="warn">The books check lists {hard} problem{hard > 1 && 's'} to fix first.</p>}
       {err && <p className="err" role="alert">{err}</p>}
-      <button className="main" disabled={busy}>{shut ? 'Reopen' : 'Close month'}</button>
     </Sheet>
   )
 }

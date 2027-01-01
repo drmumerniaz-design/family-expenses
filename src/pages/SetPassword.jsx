@@ -1,16 +1,14 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { Cover, Secret } from './Login'
 
 export default function SetPassword({ onDone }) {
-  const [pw, setPw] = useState('')
-  const [pw2, setPw2] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState(null)
+  const [pw, setPw] = useState(''), [again, setAgain] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(null)
 
   const save = async (e) => {
     e.preventDefault()
     if (pw.length < 8) return setErr('Use at least 8 characters.')
-    if (pw !== pw2) return setErr('The two passwords do not match.')
+    if (pw !== again) return setErr('The two passwords do not match. Tap the eye to compare them.')
     setBusy(true)
     const { error } = await supabase.auth.updateUser({ password: pw })
     setBusy(false)
@@ -19,20 +17,11 @@ export default function SetPassword({ onDone }) {
   }
 
   return (
-    <div className="center-screen">
-      <form className="card narrow" onSubmit={save}>
-        <div className="logo">🔑</div>
-        <h2>Set your password</h2>
-        <p className="muted">Choose a password you will use to sign in from now on.</p>
-        <label>New password
-          <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-        </label>
-        <label>Repeat password
-          <input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
-        </label>
-        {err && <p className="error">{err}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
-      </form>
-    </div>
+    <Cover title="Set your password" about="You will use it to sign in from now on." onSubmit={save}>
+      <Secret fresh label="New password" value={pw} onChange={setPw} />
+      <Secret fresh label="The same again" value={again} onChange={setAgain} />
+      {err && <p className="err" role="alert">{err}</p>}
+      <button className="btn main" disabled={busy}>{busy ? 'Saving' : 'Save password'}</button>
+    </Cover>
   )
 }
