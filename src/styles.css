@@ -44,3 +44,4 @@ dialog form{display:grid;gap:14px;padding:20px 20px calc(20px + env(safe-area-in
 .muted{color:var(--soft)}.error{color:var(--red);font-weight:500}.success{color:var(--good);font-weight:500}button.primary{background:var(--dark);color:var(--ondark);border-color:var(--dark)}
 button.ledger{min-height:32px;padding:4px 0;text-align:left}
 .acc{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line)}.acc:last-child{border:0}.acc .item{border:0}code{overflow-wrap:anywhere}
+.part+.part{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.part>small{display:block}.part>.link{margin-top:8px}.part .acc:last-of-type{border:0}

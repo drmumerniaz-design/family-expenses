@@ -19,7 +19,7 @@ function defaults(book, kind) {
     const types = FORM[kind][side][1], ok = (a) => a && types.includes(a.type) && !a.archived
     const flow = types[0] === 'expense' || types[0] === 'income'
     r[side] = kind === 'expense' && side === 'dr' ? '' : ok(book.acc[last[side]]) ? last[side]
-      : flow || kind === 'transfer' ? '' : C.byType(book, 'asset').filter(ok).sort((a, b) => num(a.id) - num(b.id))[0]?.id || ''
+      : flow || kind === 'transfer' ? '' : C.cash(book).filter(ok).sort((a, b) => num(a.id) - num(b.id))[0]?.id || ''
   }
   return r
 }

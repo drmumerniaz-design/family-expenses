@@ -7,7 +7,7 @@ Separate, private account books for each family member. Everyone signs in on the
 ## Features
 - **Dashboard:** money in hand today, the month so far, and every ledger's balance as a simple trial balance
 - **Entries:** spent, received, or moved between accounts; entries are voided, not deleted, and can be restored
-- **Accounts:** cash, bank, loans and cards with opening balances; income and expense heads with monthly budgets
+- **Accounts:** assets (cash and bank, plus other assets such as money lent or investments) and liabilities (loans, cards) with opening balances; income and expense heads with monthly budgets
 - **Month closing:** locks that month and all earlier ones in your books, enforced by the database
 - **Reports:** summary, ledger statement, month by month, trial balance, balance sheet and journal, each downloadable to Excel
 - **Backup:** one file saved to the phone that can restore everything, plus an automatic read-only copy for use without internet

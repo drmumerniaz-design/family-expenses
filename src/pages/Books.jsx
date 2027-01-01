@@ -54,7 +54,7 @@ export default function Books({ session }) {
   const app = {
     book, rows, live, month, setMonth, view, session, refresh, go, toast: setNote,
     openEntry: (e) => live ? setEntry(e || null) : setNote('Read-only until the connection is back.'),
-    openAccount: (a) => setAccount(a || null),
+    openAccount: (a, kind) => setAccount(a || (kind ? { kind } : null)), // kind: open the form for a new one of that kind
     openLedger: (id, dates) => { setReport({ account: id, dates, n: Date.now() }); setView('reports'); window.scrollTo(0, 0) },
   }
   const review = C.review(book, C.today()), tb = C.report(book, 'trial', { from: '', to: '9999-12-31' })[0].rows.at(-1)[0]

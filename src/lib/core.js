@@ -4,8 +4,8 @@
    It reads the shape that books.js prepares from the database rows. */
 const Core = (() => {
   const TYPES = {
-    asset: { one: 'Money account', many: 'Money accounts', side: 1 },
-    liability: { one: 'Loan or card', many: 'Loans and cards', side: -1 },
+    asset: { one: 'Asset', many: 'Assets', side: 1 },
+    liability: { one: 'Liability', many: 'Liabilities', side: -1 },
     income: { one: 'Income head', many: 'Income heads', side: -1 },
     expense: { one: 'Expense head', many: 'Expense heads', side: 1 },
     equity: { one: 'Opening equity', many: 'Opening equity', side: -1 }
@@ -35,6 +35,7 @@ const Core = (() => {
     for (const [id, d] of Object.entries(raw.ledgers)) {
       acc[id] = {
         id, name: String(d.name || 'Unnamed'), type: TYPES[d.type] ? d.type : 'expense',
+        money: d.type === 'asset' && d.money !== false, // cash, bank, wallet: counted as money in hand; other assets are not
         budget: Math.max(0, paisa(d.budget)), opening: paisa(d.opening),
         openedOn: isDate(d.openedOn) ? d.openedOn : '', archived: !!d.archived
       };
@@ -80,19 +81,23 @@ const Core = (() => {
   const byType = (b, type) => Object.values(b.acc).filter(a => a.type === type).sort((x, y) => x.name.localeCompare(y.name));
   const sumType = (b, t, type) => byType(b, type).reduce((s, a) => s + net(t, a), 0);
 
-  /* Opening money + in - out = closing money, for any dates */
+  const cash = b => byType(b, 'asset').filter(a => a.money);
+  const sumMoney = (b, t) => cash(b).reduce((s, a) => s + net(t, a), 0);
+
+  /* Opening money + in - out = closing money, for any dates. Money is cash, bank and wallets only. */
   function money(b, from, to) {
-    const r = { opening: sumType(b, totals(b, '', dayBefore(from)), 'asset'), brought: 0, received: 0, paid: 0, loans: 0 };
+    const r = { opening: sumMoney(b, totals(b, '', dayBefore(from))), brought: 0, received: 0, paid: 0, loans: 0, assets: 0 };
     for (const e of b.posted) if (e.date >= from && e.date <= to) {
-      const d = b.acc[e.dr], c = b.acc[e.cr], ch = (d.type === 'asset' ? e.p : 0) - (c.type === 'asset' ? e.p : 0);
+      const d = b.acc[e.dr], c = b.acc[e.cr], ch = (d.money ? e.p : 0) - (c.money ? e.p : 0);
       if (!ch) continue;
-      const other = d.type === 'asset' ? c : d;
+      const other = d.money ? c : d;
       if (other.type === 'equity') r.brought += ch;
       else if (other.type === 'income') r.received += ch;
       else if (other.type === 'expense') r.paid -= ch;
+      else if (other.type === 'asset') r.assets += ch;
       else r.loans += ch;
     }
-    r.closing = r.opening + r.brought + r.received - r.paid + r.loans;
+    r.closing = r.opening + r.brought + r.received - r.paid + r.loans + r.assets;
     return r;
   }
 
@@ -120,7 +125,8 @@ const Core = (() => {
         ...(m.brought ? [[['Opening balances brought in', P(m.brought)]]] : []),
         [['Received', P(m.received)]],
         [['Paid for expenses', P(-m.paid)]],
-        ...(m.loans ? [[['Loans and cards, net', P(m.loans)]]] : []),
+        ...(m.loans ? [[['Liabilities, net', P(m.loans)]]] : []),
+        ...(m.assets ? [[['Other assets, net', P(m.assets)]]] : []),
         [['Closing money', P(m.closing)], 'total']] });
       T.push({ name: 'Income', head: ['Head', 'Rs'], rows: [...byType(b, 'income').filter(a => net(t, a)).map(a => [[a.name, P(net(t, a))]]), [['Total income', P(inc)], 'total']] });
       const n = monthsIn(from, to).length;
@@ -131,10 +137,10 @@ const Core = (() => {
         [['Total expenses', P(exp), exp ? { pct: 1 } : '', bud ? P(bud) : '', ''], 'total']] });
       T.push({ name: 'Result', head: ['', 'Rs'], rows: [[[inc >= exp ? 'Saved (income less expenses)' : 'Overspent (income less expenses)', P(inc - exp)], 'total']] });
       const open = totals(b, '', dayBefore(from)), end = totals(b, '', to);
-      const accs = byType(b, 'asset').filter(a => net(open, a) || t[a.id] || net(end, a));
+      const accs = cash(b).filter(a => net(open, a) || t[a.id] || net(end, a));
       if (accs.length) T.push({ name: 'Money accounts', head: ['Account', 'Opening', 'In', 'Out', 'Closing'], rows: [
         ...accs.map(a => [[a.name, P(net(open, a)), P((t[a.id] || {}).dr || 0), P((t[a.id] || {}).cr || 0), P(net(end, a))]]),
-        [['Total', P(sumType(b, open, 'asset')), P(accs.reduce((s, a) => s + ((t[a.id] || {}).dr || 0), 0)), P(accs.reduce((s, a) => s + ((t[a.id] || {}).cr || 0), 0)), P(sumType(b, end, 'asset'))], 'total']] });
+        [['Total', P(sumMoney(b, open)), P(accs.reduce((s, a) => s + ((t[a.id] || {}).dr || 0), 0)), P(accs.reduce((s, a) => s + ((t[a.id] || {}).cr || 0), 0)), P(sumMoney(b, end))], 'total']] });
     }
     if (kind === 'ledger') {
       const s = statement(b, o.account, from, to);
@@ -155,10 +161,10 @@ const Core = (() => {
     if (kind === 'sheet') {
       const end = totals(b, '', to), part = type => byType(b, type).filter(a => net(end, a)).map(a => [[a.name, P(net(end, a))]]);
       const A = sumType(b, end, 'asset'), L = sumType(b, end, 'liability'), E = sumType(b, end, 'equity'), S = sumType(b, end, 'income') - sumType(b, end, 'expense');
-      T.push({ name: 'What you have', head: ['Account', 'Rs'], rows: [...part('asset'), [['Total money', P(A)], 'total']] });
-      T.push({ name: 'What you owe', head: ['Account', 'Rs'], rows: [...part('liability'), [['Total owed', P(L)], 'total']] });
+      T.push({ name: 'Assets', head: ['Account', 'Rs'], rows: [...part('asset'), [['Total assets', P(A)], 'total']] });
+      T.push({ name: 'Liabilities', head: ['Account', 'Rs'], rows: [...part('liability'), [['Total liabilities', P(L)], 'total']] });
       T.push({ name: 'Your own funds', head: ['', 'Rs'], rows: [[['Opening balances', P(E)]], [['Income less expenses to date', P(S)]], [['Net worth', P(E + S)], 'total']] });
-      T.push({ name: 'Proof', head: ['', 'Rs'], rows: [[['Money less owed', P(A - L)]], [['Net worth', P(E + S)]], [['Difference', P(A - L - E - S)], 'total']] });
+      T.push({ name: 'Proof', head: ['', 'Rs'], rows: [[['Assets less liabilities', P(A - L)]], [['Net worth', P(E + S)]], [['Difference', P(A - L - E - S)], 'total']] });
     }
     if (kind === 'months') {
       const ms = monthsIn(from, to), per = ms.map(m => totals(b, m + '-01' < from ? from : m + '-01', monthEnd(m) > to ? to : monthEnd(m)));
@@ -190,10 +196,10 @@ const Core = (() => {
     }
     const seen = {};
     for (const e of [...live].reverse()) { const k = [e.date, e.dr, e.cr, e.p, e.description.trim().toLowerCase()].join('|'); if (seen[k]) q.push({ t: `“${e.description}” appears twice on the same day for the same amount`, e }); seen[k] = 1; }
-    for (const a of byType(b, 'asset')) if (net(end, a) < 0) q.push({ t: `${a.name} is below zero. Its opening balance or some money received has not been recorded.`, a });
+    for (const a of byType(b, 'asset')) if (net(end, a) < 0) q.push({ t: `${a.name} is below zero. Its opening balance or ${a.money ? 'some money received' : 'an entry'} has not been recorded.`, a });
     return q;
   }
 
-  return { TYPES, EQUITY, paisa, isDate, okDate, today, addMonth, monthEnd, dayBefore, monthsIn, monthName, open, totals, net, byType, sumType, money, statement, report, review };
+  return { TYPES, EQUITY, paisa, isDate, okDate, today, addMonth, monthEnd, dayBefore, monthsIn, monthName, open, totals, net, byType, sumType, cash, sumMoney, money, statement, report, review };
 })();
 export default Core;
