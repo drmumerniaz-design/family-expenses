@@ -89,8 +89,9 @@ begin
     if new.type = 'liability' then lo := 2001; hi := 2999;
     elsif new.money then lo := 1001; hi := 1199;
     else lo := 1201; hi := 1999; end if;
+    -- a liability is the payable of an expense head; a non-money asset is the prepaid account of an expense head or the receivable of an income head
     if new.head_id is not null and ((new.type = 'asset' and new.money) or not exists
-       (select 1 from public.categories c where c.id = new.head_id and c.owner = new.owner and c.kind = 'outflow')) then
+       (select 1 from public.categories c where c.id = new.head_id and c.owner = new.owner and (c.kind = 'outflow' or new.type = 'asset'))) then
       raise exception 'BAD_LINK' using errcode = 'P0001';
     end if;
     if new.code is null then select max(code) into taken from public.accounts where owner = new.owner and code between lo and hi; end if;
@@ -134,6 +135,7 @@ create table public.transactions (
   account_id    bigint not null,
   to_account_id bigint,
   note          text,
+  reversed      boolean not null default false, -- a journal entry the other way round: credits an expense head, or debits an income head
   created_by    uuid not null default auth.uid() references public.profiles (id), -- whose books it is in
   created_at    timestamptz not null default now(),
   updated_by    uuid references public.profiles (id),
@@ -236,15 +238,15 @@ begin
 
   -- link payable and prepaid accounts to their expense heads again
   update public.accounts a set head_id = c.id
-    from jsonb_to_recordset(b -> 'accounts') as x (name text, type text, head text)
-    join public.categories c on c.owner = me and c.name = x.head and c.kind = 'outflow'
-   where a.owner = me and a.name = x.name and a.type = x.type and a.head_id is null and not (a.type = 'asset' and a.money)
+    from jsonb_to_recordset(b -> 'accounts') as x (name text, type text, head text, head_kind text)
+    join public.categories c on c.owner = me and c.name = x.head and c.kind = coalesce(x.head_kind, 'outflow')
+   where (c.kind = 'outflow' or a.type = 'asset') and a.owner = me and a.name = x.name and a.type = x.type and a.head_id is null and not (a.type = 'asset' and a.money)
      and not exists (select 1 from public.accounts o where o.owner = me and o.head_id = c.id and o.type = a.type);
 
-  insert into public.transactions (ref, tx_date, kind, amount, category_id, account_id, to_account_id, note, created_by, created_at, voided_at)
-  select x.ref, x.date, x.kind, x.amount, c.id, a.id, t.id, x.note, me, coalesce(x.created_at, now()), x.voided_at
+  insert into public.transactions (ref, tx_date, kind, amount, category_id, account_id, to_account_id, note, reversed, created_by, created_at, voided_at)
+  select x.ref, x.date, x.kind, x.amount, c.id, a.id, t.id, x.note, coalesce(x.reversed, false), me, coalesce(x.created_at, now()), x.voided_at
     from jsonb_to_recordset(b -> 'entries') as x (ref text, date date, kind text, amount numeric, category text,
-           account text, account_type text, to_account text, to_account_type text, note text,
+           account text, account_type text, to_account text, to_account_type text, note text, reversed boolean,
            created_at timestamptz, voided_at timestamptz)
     left join public.categories c on c.owner = me and c.name = x.category and c.kind = x.kind
     left join public.accounts a on a.owner = me and a.name = x.account and a.type = x.account_type

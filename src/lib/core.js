@@ -8,9 +8,11 @@ const Core = (() => {
     liability: { one: 'Liability', many: 'Liabilities', side: -1 },
     income: { one: 'Income head', many: 'Income heads', side: -1 },
     expense: { one: 'Expense head', many: 'Expense heads', side: 1 },
-    equity: { one: 'Opening equity', many: 'Opening equity', side: -1 }
+    equity: { one: 'Capital', many: 'Capital and surplus', side: -1 }
   };
-  const EQUITY = 'opening-equity', SUSPENSE = 'suspense';
+  const EQUITY = 'opening-equity', SURPLUS = 'surplus', SUSPENSE = 'suspense';
+  const YEAR_STARTS = 1; // first month of the accounting year: 1 = January
+  const nominal = a => a.type === 'income' || a.type === 'expense'; // closed every period; all other accounts carry forward
 
   const paisa = n => Math.round((Number(n) || 0) * 100);
   const isDate = s => {
@@ -41,14 +43,16 @@ const Core = (() => {
         code: Number(d.code) || 0, head: d.head || '' // head: the expense head this is the payable or the prepaid account of
       };
     }
-    for (const a of Object.values(acc)) if (a.head && !(acc[a.head]?.type === 'expense' && (a.type === 'liability' || (a.type === 'asset' && !a.money)))) a.head = '';
-    acc[EQUITY] = { id: EQUITY, name: 'Opening balances', type: 'equity', budget: 0, opening: 0, system: true, code: 3000 };
+    for (const a of Object.values(acc)) if (a.head && !((a.type === 'liability' && acc[a.head]?.type === 'expense') || (a.type === 'asset' && !a.money && nominal(acc[a.head] || {})))) a.head = '';
+    acc[EQUITY] = { id: EQUITY, name: 'Capital (own funds)', type: 'equity', budget: 0, opening: 0, system: true, code: 3000 };
+    /* income less expenses of closed periods. No entry is posted to it: the figure is worked out, so it can never disagree with the entries. */
+    acc[SURPLUS] = { id: SURPLUS, name: 'Accumulated surplus', type: 'equity', budget: 0, opening: 0, system: true, code: 3100 };
 
     const all = [], bad = [];
     for (const [id, d] of Object.entries(raw.expenses)) {
       const e = {
         id, date: d.date, description: String(d.description || ''), p: paisa(d.amount),
-        dr: d.dr, cr: d.cr, void: !!d.void, createdAt: String(d.createdAt || '')
+        dr: d.dr, cr: d.cr, void: !!d.void, rev: !!d.rev, createdAt: String(d.createdAt || '')
       };
       if (!isDate(e.date) || !(e.p > 0) || e.dr === e.cr) { if (!e.void) bad.push(e); e.broken = true; }
       for (const k of ['dr', 'cr']) if (!acc[e[k]]) {
@@ -106,9 +110,26 @@ const Core = (() => {
     return r;
   }
 
+  /* first day of the month, quarter or accounting year that a date falls in */
+  function periodStart(d, span) {
+    const y = +d.slice(0, 4), m = +d.slice(5, 7), back = (m - YEAR_STARTS + 12) % 12;
+    return span === 'month' ? d.slice(0, 7) + '-01' : addMonth(y + '-' + pad(m), -(span === 'quarter' ? back % 3 : back)) + '-01';
+  }
+  const surplus = (b, from, to) => { const t = totals(b, from, to); return sumType(b, t, 'income') - sumType(b, t, 'expense'); };
+  /* Balances as on a date, as a trial balance: real accounts carry forward from the start; income and expense
+     heads show the current month only, the earlier months being closed to accumulated surplus. v = debit less credit. */
+  function position(b, to) {
+    const open = periodStart(to, 'month'), all = totals(b, '', to), mon = totals(b, open, to), rows = [];
+    for (const type of ['asset', 'liability', 'equity', 'income', 'expense']) for (const a of byType(b, type)) {
+      const t = nominal(a) ? mon : all, v = a.id === SURPLUS ? -surplus(b, '', dayBefore(open)) : t[a.id] ? t[a.id].dr - t[a.id].cr : 0;
+      if (v) rows.push({ a, v });
+    }
+    return rows;
+  }
+
   function statement(b, id, from, to) {
     const a = b.acc[id], s = TYPES[a.type].side;
-    const opening = net(totals(b, '', dayBefore(from)), a);
+    const opening = net(totals(b, nominal(a) ? periodStart(from, 'month') : '', dayBefore(from)), a); // a nominal account starts each month at nil
     let run = opening, dr = 0, cr = 0;
     const lines = b.posted.filter(e => (e.dr === id || e.cr === id) && e.date >= from && e.date <= to).map(e => {
       const D = e.dr === id ? e.p : 0, C = e.cr === id ? e.p : 0;
@@ -155,20 +176,19 @@ const Core = (() => {
         [[to, 'Closing balance', '', P(s.dr), P(s.cr), P(s.closing)], 'total']] });
     }
     if (kind === 'trial') {
-      const end = totals(b, '', to); let D = 0, C = 0; const rows = [];
-      for (const type of ['asset', 'liability', 'equity', 'income', 'expense']) for (const a of byType(b, type)) {
-        const v = end[a.id] ? end[a.id].dr - end[a.id].cr : 0; if (!v) continue;
+      let D = 0, C = 0; const rows = [];
+      for (const { a, v } of position(b, to)) {
         if (v > 0) D += v; else C -= v;
-        rows.push([[tag(a), TYPES[type].one, v > 0 ? P(v) : '', v < 0 ? P(-v) : '']]);
+        rows.push([[tag(a), a.id === SURPLUS ? 'Surplus' : TYPES[a.type].one, v > 0 ? P(v) : '', v < 0 ? P(-v) : '']]);
       }
-      T.push({ name: 'Trial balance', head: ['Account', 'Type', 'Debit', 'Credit'], rows: [...rows, [['Total', D === C ? 'Balanced' : 'NOT BALANCED', P(D), P(C)], 'total']] });
+      T.push({ name: 'Trial balance: income and expense heads for ' + monthName(to.slice(0, 7)) + ', earlier months closed to 3100', head: ['Account', 'Type', 'Debit', 'Credit'], rows: [...rows, [['Total', D === C ? 'Balanced' : 'NOT BALANCED', P(D), P(C)], 'total']] });
     }
     if (kind === 'sheet') {
       const end = totals(b, '', to), part = type => byType(b, type).filter(a => net(end, a)).map(a => [[tag(a), P(net(end, a))]]);
-      const A = sumType(b, end, 'asset'), L = sumType(b, end, 'liability'), E = sumType(b, end, 'equity'), S = sumType(b, end, 'income') - sumType(b, end, 'expense');
+      const A = sumType(b, end, 'asset'), L = sumType(b, end, 'liability'), E = sumType(b, end, 'equity'), ms = periodStart(to, 'month'), B = surplus(b, '', dayBefore(ms)), M = surplus(b, ms, to), S = B + M;
       T.push({ name: 'Assets', head: ['Account', 'Rs'], rows: [...part('asset'), [['Total assets', P(A)], 'total']] });
       T.push({ name: 'Liabilities', head: ['Account', 'Rs'], rows: [...part('liability'), [['Total liabilities', P(L)], 'total']] });
-      T.push({ name: 'Your own funds', head: ['', 'Rs'], rows: [[['Opening balances', P(E)]], [['Income less expenses to date', P(S)]], [['Net worth', P(E + S)], 'total']] });
+      T.push({ name: 'Capital and surplus', head: ['', 'Rs'], rows: [[['3000 Capital (own funds)', P(E)]], [['3100 Accumulated surplus brought forward', P(B)]], [['Surplus for ' + monthName(to.slice(0, 7)), P(M)]], [['Net worth', P(E + S)], 'total']] });
       T.push({ name: 'Proof', head: ['', 'Rs'], rows: [[['Assets less liabilities', P(A - L)]], [['Net worth', P(E + S)]], [['Difference', P(A - L - E - S)], 'total']] });
     }
     if (kind === 'months') {
@@ -190,13 +210,29 @@ const Core = (() => {
         const sum = k => P(rows.reduce((s, r) => s + r[k], 0));
         T.push({ name, head: ['Account', 'Opening', add, less, 'Closing'], rows: [...rows.map(r => [[tag(r.a), P(r.O), P(r.U), P(r.D), P(r.C)]]), [['Total', sum('O'), sum('U'), sum('D'), sum('C')], 'total']] }); };
       table('Liabilities: outstanding expenses, loans and cards', byType(b, 'liability'), 'cr', 'dr', 'Added', 'Paid');
-      table('Prepaid expenses and other assets', byType(b, 'asset').filter(a => !a.money), 'dr', 'cr', 'Added', 'Used or received');
+      table('Receivables, prepaid expenses and other assets', byType(b, 'asset').filter(a => !a.money), 'dr', 'cr', 'Added', 'Used or received');
       const heads = byType(b, 'expense').filter(h => linked(b, h.id, 'liability') || linked(b, h.id, 'asset'));
-      const paid = {}; for (const e of b.posted) if (e.date >= from && e.date <= to && b.acc[e.cr].money) { const d = b.acc[e.dr], h = d.type === 'expense' ? d.id : d.head; if (h) paid[h] = (paid[h] || 0) + e.p; }
+      const paid = {}; for (const e of b.posted) if (e.date >= from && e.date <= to && b.acc[e.cr].money) { const d = b.acc[e.dr], h = d.type === 'expense' ? d.id : b.acc[d.head]?.type === 'expense' ? d.head : ''; if (h) paid[h] = (paid[h] || 0) + e.p; }
       const bal = (h, type) => { const a = linked(b, h.id, type); return a ? net(end, a) : 0; };
       if (heads.length) T.push({ name: 'Linked expense heads: charged against paid', head: ['Head', 'Charged as expense', 'Paid in money', 'Outstanding at end', 'Prepaid at end'], rows: [
         ...heads.map(h => [[tag(h), P(net(t, h)), P(paid[h.id] || 0), P(bal(h, 'liability')), P(bal(h, 'asset'))]]),
         [['Total', P(heads.reduce((s, h) => s + net(t, h), 0)), P(heads.reduce((s, h) => s + (paid[h.id] || 0), 0)), P(heads.reduce((s, h) => s + bal(h, 'liability'), 0)), P(heads.reduce((s, h) => s + bal(h, 'asset'), 0))], 'total']] });
+      const inc = byType(b, 'income').filter(h => linked(b, h.id, 'asset')), got = {};
+      for (const e of b.posted) if (e.date >= from && e.date <= to && b.acc[e.dr].money) { const c = b.acc[e.cr], h = c.type === 'income' ? c.id : c.type === 'asset' && b.acc[c.head]?.type === 'income' ? c.head : ''; if (h) got[h] = (got[h] || 0) + e.p; }
+      if (inc.length) T.push({ name: 'Linked income heads: earned against received', head: ['Head', 'Earned as income', 'Received in money', 'Receivable at end'], rows: [
+        ...inc.map(h => [[tag(h), P(net(t, h)), P(got[h.id] || 0), P(bal(h, 'asset'))]]),
+        [['Total', P(inc.reduce((s, h) => s + net(t, h), 0)), P(inc.reduce((s, h) => s + (got[h.id] || 0), 0)), P(inc.reduce((s, h) => s + bal(h, 'asset'), 0))], 'total']] });
+    }
+    if (kind === 'ie') {
+      /* accrual basis. Each column is a period that closes: the month, then the quarter, then the year, all ending on the To date */
+      const spans = ['month', 'quarter', 'year'].map(s => totals(b, periodStart(to, s), to)), yr = spans[2];
+      const block = (type, label) => { const hs = byType(b, type).filter(a => yr[a.id]);
+        return [[[TYPES[type].many, '', '', ''], 'group'], ...hs.map(a => [[tag(a), ...spans.map(x => P(net(x, a)))]]), [[label, ...spans.map(x => P(sumType(b, x, type)))], 'total']]; };
+      T.push({ name: 'Income and expenditure, closed to ' + to, head: ['Head', monthName(to.slice(0, 7), 'short'), 'Qtr from ' + monthName(periodStart(to, 'quarter').slice(0, 7), 'short'), 'Year from ' + monthName(periodStart(to, 'year').slice(0, 7), 'short')], rows: [
+        ...block('income', 'Total income'), ...block('expense', 'Total expenditure'),
+        [['Surplus or (deficit), transferred to 3100', ...spans.map(x => P(sumType(b, x, 'income') - sumType(b, x, 'expense')))], 'total']] });
+      const ys = periodStart(to, 'year'), bf = surplus(b, '', dayBefore(ys)), cap = sumType(b, totals(b, '', to), 'equity');
+      T.push({ name: 'Capital and accumulated surplus', head: ['', 'Rs'], rows: [[['3000 Capital (own funds)', P(cap)]], [['3100 Accumulated surplus at the start of the year', P(bf)]], [['Surplus or (deficit) for the year to date', P(surplus(b, ys, to))]], [['Own funds carried forward', P(cap + surplus(b, '', to))], 'total']] });
     }
     if (kind === 'journal') {
       const es = b.posted.filter(e => e.date >= from && e.date <= to), s = es.reduce((x, e) => x + e.p, 0);
@@ -224,6 +260,6 @@ const Core = (() => {
     return q;
   }
 
-  return { TYPES, EQUITY, paisa, isDate, okDate, today, addMonth, monthEnd, dayBefore, monthsIn, monthName, open, totals, net, byType, tag, linked, sumType, cash, sumMoney, money, statement, report, review };
+  return { TYPES, EQUITY, SURPLUS, nominal, periodStart, position, surplus, paisa, isDate, okDate, today, addMonth, monthEnd, dayBefore, monthsIn, monthName, open, totals, net, byType, tag, linked, sumType, cash, sumMoney, money, statement, report, review };
 })();
 export default Core;
