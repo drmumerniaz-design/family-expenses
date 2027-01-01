@@ -1,5 +1,6 @@
 -- =====================================================================
 -- Family Expenses: complete database setup, in one run.
+-- Every login gets its own separate books. Nobody can see another person's.
 --
 -- Supabase → SQL Editor → New query → paste this whole file → Run.
 -- It rebuilds the app's tables from the start and keeps the logins.
@@ -35,83 +36,97 @@ language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.profiles (id, display_name)
   values (new.id, coalesce(nullif(split_part(new.email, '@', 1), ''), 'Family member')) on conflict (id) do nothing;
+  perform public.start_books(new.id);
   return new;
 end $$;
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
-insert into public.profiles (id, display_name)
-select id, coalesce(nullif(split_part(email, '@', 1), ''), 'Family member') from auth.users;
-
-create table public.app_settings (
-  id          int primary key default 1 check (id = 1),
-  family_name text not null default 'Our Family'
-);
-insert into public.app_settings default values;
 
 -- ---------- Money accounts (cash, bank, wallet), loans and cards -----
 create table public.accounts (
   id         bigint generated always as identity primary key,
+  owner      uuid not null default auth.uid() references public.profiles (id) on delete cascade,
   name       text not null check (length(trim(name)) > 0),
   type       text not null check (type in ('asset', 'liability')),
   opening    numeric(14, 2) not null default 0,
   opened_on  date check (opened_on >= '2000-01-01'),
   archived   boolean not null default false,
   created_at timestamptz not null default now(),
-  unique (name, type),
+  unique (owner, name, type),
+  unique (id, owner),
   check (opening = 0 or opened_on is not null)
 );
-insert into public.accounts (name, type) values ('Cash in hand', 'asset'), ('Bank account', 'asset');
 
 -- ---------- Income and expense heads ---------------------------------
 create table public.categories (
   id       bigint generated always as identity primary key,
+  owner    uuid not null default auth.uid() references public.profiles (id) on delete cascade,
   name     text not null check (length(trim(name)) > 0),
   kind     text not null check (kind in ('inflow', 'outflow')),
   budget   numeric(14, 2) check (budget > 0),
   archived boolean not null default false,
-  unique (name, kind)
+  unique (owner, name, kind),
+  unique (id, owner)
 );
-insert into public.categories (name, kind) values
+
+-- The heads and accounts every new login starts with
+create or replace function public.start_books(who uuid) returns void
+language sql security definer set search_path = '' as $$
+  insert into public.accounts (owner, name, type)
+  values (who, 'Cash in hand', 'asset'), (who, 'Bank account', 'asset') on conflict do nothing;
+  insert into public.categories (owner, name, kind) select who, v.name, v.kind from (values
   ('Salary', 'inflow'), ('Business Income', 'inflow'), ('Gift / Other Income', 'inflow'),
   ('Groceries', 'outflow'), ('Utilities (Electricity, Gas, Water)', 'outflow'), ('Internet & Mobile', 'outflow'),
   ('School / Education', 'outflow'), ('Fuel & Transport', 'outflow'), ('Medical', 'outflow'), ('Rent / Home', 'outflow'),
-  ('Dining Out', 'outflow'), ('Clothing', 'outflow'), ('Household Help', 'outflow'), ('Charity', 'outflow'), ('Other Expense', 'outflow');
+  ('Dining Out', 'outflow'), ('Clothing', 'outflow'), ('Household Help', 'outflow'), ('Charity', 'outflow'), ('Other Expense', 'outflow')
+  ) as v (name, kind) on conflict do nothing;
+$$;
+
+insert into public.profiles (id, display_name)
+select id, coalesce(nullif(split_part(email, '@', 1), ''), 'Family member') from auth.users;
+select public.start_books(id) from public.profiles;
 
 -- ---------- Entries --------------------------------------------------
 create table public.transactions (
   id            bigint generated always as identity primary key,
-  ref           text not null default gen_random_uuid()::text unique, -- stops a retried save from doubling
+  ref           text not null default gen_random_uuid()::text, -- stops a retried save from doubling
   tx_date       date not null check (tx_date >= '2000-01-01'),
   kind          text not null check (kind in ('inflow', 'outflow', 'transfer')),
   amount        numeric(14, 2) not null check (amount > 0),
-  category_id   bigint references public.categories (id) on delete restrict,
-  account_id    bigint not null references public.accounts (id) on delete restrict,
-  to_account_id bigint references public.accounts (id) on delete restrict,
+  category_id   bigint,
+  account_id    bigint not null,
+  to_account_id bigint,
   note          text,
-  created_by    uuid not null default auth.uid() references public.profiles (id),
+  created_by    uuid not null default auth.uid() references public.profiles (id), -- whose books it is in
   created_at    timestamptz not null default now(),
   updated_by    uuid references public.profiles (id),
   updated_at    timestamptz,
   voided_at     timestamptz,
+  constraint transactions_ref_key unique (created_by, ref),
+  -- an entry can only use heads and accounts of the same person
+  constraint transactions_category_fk   foreign key (category_id, created_by)   references public.categories (id, owner),
+  constraint transactions_account_fk    foreign key (account_id, created_by)    references public.accounts (id, owner),
+  constraint transactions_to_account_fk foreign key (to_account_id, created_by) references public.accounts (id, owner),
   constraint transactions_shape check (
     case when kind = 'transfer' then category_id is null and to_account_id is not null and to_account_id <> account_id
          else category_id is not null and to_account_id is null end)
 );
-create index transactions_tx_date_idx on public.transactions (tx_date);
+create index transactions_owner_date_idx on public.transactions (created_by, tx_date);
 
 -- ---------- Closed months: a month and every month before it ---------
 create table public.closed_months (
-  month           text primary key check (month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
+  owner           uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  month           text not null check (month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   closing_balance numeric(14, 2),
   closed_at       timestamptz not null default now(),
-  closed_by       uuid default auth.uid() references public.profiles (id)
+  primary key (owner, month)
 );
 
-create or replace function public.check_month_open(d date) returns void
-language plpgsql stable security definer set search_path = '' as $$
+create or replace function public.check_month_open(d date, who uuid) returns void
+language plpgsql stable set search_path = '' as $$
 declare through text;
 begin
-  select max(month) into through from public.closed_months;
+  select max(month) into through from public.closed_months where owner = who;
   if d is not null and to_char(d, 'YYYY-MM') <= through then
     raise exception 'MONTH_CLOSED %', to_char(d, 'YYYY-MM') using errcode = 'P0001';
   end if;
@@ -121,11 +136,11 @@ create or replace function public.guard_transaction() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if tg_op = 'UPDATE' then
-    perform public.check_month_open(old.tx_date);
+    perform public.check_month_open(old.tx_date, old.created_by);
     new.ref := old.ref; new.created_by := old.created_by; new.created_at := old.created_at;
     new.updated_by := auth.uid(); new.updated_at := now();
   end if;
-  perform public.check_month_open(new.tx_date);
+  perform public.check_month_open(new.tx_date, new.created_by);
   if new.category_id is not null and not exists
      (select 1 from public.categories c where c.id = new.category_id and c.kind = new.kind) then
     raise exception 'WRONG_CATEGORY' using errcode = 'P0001';
@@ -140,10 +155,11 @@ create or replace function public.guard_account() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if tg_op = 'UPDATE' then
+    new.owner := old.owner;
     if new.opening = old.opening and new.opened_on is not distinct from old.opened_on then return new; end if;
-    if old.opening <> 0 then perform public.check_month_open(old.opened_on); end if;
+    if old.opening <> 0 then perform public.check_month_open(old.opened_on, old.owner); end if;
   end if;
-  if new.opening <> 0 then perform public.check_month_open(new.opened_on); end if;
+  if new.opening <> 0 then perform public.check_month_open(new.opened_on, new.owner); end if;
   return new;
 end $$;
 create trigger accounts_guard before insert or update on public.accounts
@@ -154,43 +170,42 @@ create or replace function public.reopen_month(m text) returns void
 language plpgsql set search_path = '' as $$
 declare first_day date := to_date(m || '-01', 'YYYY-MM-DD');
 begin
-  if exists (select 1 from public.transactions where tx_date < first_day)
-     or exists (select 1 from public.accounts where opening <> 0 and opened_on < first_day) then
+  if exists (select 1 from public.transactions where created_by = auth.uid() and tx_date < first_day)
+     or exists (select 1 from public.accounts where owner = auth.uid() and opening <> 0 and opened_on < first_day) then
     insert into public.closed_months (month) values (to_char(first_day - 1, 'YYYY-MM')) on conflict do nothing;
   end if;
-  delete from public.closed_months where month >= m;
+  delete from public.closed_months where owner = auth.uid() and month >= m;
 end $$;
 
 -- ---------- Restore a backup: all of it, or nothing ------------------
--- Adds what is missing. Never deletes or overwrites an entry.
+-- Adds what is missing to your own books. Never deletes or overwrites an entry.
 create or replace function public.restore_backup(b jsonb) returns integer
-language plpgsql security definer set search_path = '' as $$
-declare n integer;
+language plpgsql set search_path = '' as $$
+declare n integer; me uuid := auth.uid();
 begin
-  if auth.uid() is null then raise exception 'NOT_SIGNED_IN' using errcode = 'P0001'; end if;
+  if me is null then raise exception 'NOT_SIGNED_IN' using errcode = 'P0001'; end if;
 
   insert into public.accounts as a (name, type, opening, opened_on, archived)
   select x.name, x.type, coalesce(x.opening, 0), x.opened_on, coalesce(x.archived, false)
     from jsonb_to_recordset(b -> 'accounts') as x (name text, type text, opening numeric, opened_on date, archived boolean)
-  on conflict (name, type) do update set opening = excluded.opening, opened_on = excluded.opened_on
+  on conflict (owner, name, type) do update set opening = excluded.opening, opened_on = excluded.opened_on
     where a.opening = 0 and excluded.opening <> 0;
 
   insert into public.categories as c (name, kind, budget, archived)
   select x.name, x.kind, x.budget, coalesce(x.archived, false)
     from jsonb_to_recordset(b -> 'categories') as x (name text, kind text, budget numeric, archived boolean)
-  on conflict (name, kind) do update set budget = excluded.budget
+  on conflict (owner, name, kind) do update set budget = excluded.budget
     where c.budget is null and excluded.budget is not null;
 
   insert into public.transactions (ref, tx_date, kind, amount, category_id, account_id, to_account_id, note, created_by, created_at, voided_at)
-  select x.ref, x.date, x.kind, x.amount, c.id, a.id, t.id, x.note, coalesce(p.id, auth.uid()), coalesce(x.created_at, now()), x.voided_at
+  select x.ref, x.date, x.kind, x.amount, c.id, a.id, t.id, x.note, me, coalesce(x.created_at, now()), x.voided_at
     from jsonb_to_recordset(b -> 'entries') as x (ref text, date date, kind text, amount numeric, category text,
            account text, account_type text, to_account text, to_account_type text, note text,
-           created_by text, created_at timestamptz, voided_at timestamptz)
-    left join public.categories c on c.name = x.category and c.kind = x.kind
-    left join public.accounts a on a.name = x.account and a.type = x.account_type
-    left join public.accounts t on t.name = x.to_account and t.type = x.to_account_type
-    left join public.profiles p on p.id::text = x.created_by
-   where not exists (select 1 from public.transactions o where o.ref = x.ref);
+           created_at timestamptz, voided_at timestamptz)
+    left join public.categories c on c.owner = me and c.name = x.category and c.kind = x.kind
+    left join public.accounts a on a.owner = me and a.name = x.account and a.type = x.account_type
+    left join public.accounts t on t.owner = me and t.name = x.to_account and t.type = x.to_account_type
+   where not exists (select 1 from public.transactions o where o.created_by = me and o.ref = x.ref);
   get diagnostics n = row_count;
 
   insert into public.closed_months (month, closing_balance)
@@ -200,34 +215,28 @@ begin
 end $$;
 
 -- ---------- Security: only logged-in (invited) family members --------
--- Every member sees everything. Nobody can delete an entry; it is voided instead.
+-- Each person sees and changes only their own rows. Nobody can delete an entry; it is voided instead.
 alter table public.profiles      enable row level security;
-alter table public.app_settings  enable row level security;
 alter table public.accounts      enable row level security;
 alter table public.categories    enable row level security;
 alter table public.transactions  enable row level security;
 alter table public.closed_months enable row level security;
 
-create policy "read"   on public.profiles for select to authenticated using (true);
-create policy "own"    on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
-create policy "read"   on public.app_settings for select to authenticated using (true);
-create policy "change" on public.app_settings for update to authenticated using (true) with check (true);
-create policy "family" on public.accounts      for all to authenticated using (true) with check (true);
-create policy "family" on public.categories    for all to authenticated using (true) with check (true);
-create policy "family" on public.closed_months for all to authenticated using (true) with check (true);
-create policy "read"   on public.transactions for select to authenticated using (true);
-create policy "add"    on public.transactions for insert to authenticated with check (created_by = auth.uid());
-create policy "change" on public.transactions for update to authenticated using (true) with check (true);
+create policy "own" on public.profiles      for all to authenticated using (id = (select auth.uid()))         with check (id = (select auth.uid()));
+create policy "own" on public.accounts      for all to authenticated using (owner = (select auth.uid()))      with check (owner = (select auth.uid()));
+create policy "own" on public.categories    for all to authenticated using (owner = (select auth.uid()))      with check (owner = (select auth.uid()));
+create policy "own" on public.closed_months for all to authenticated using (owner = (select auth.uid()))      with check (owner = (select auth.uid()));
+create policy "own" on public.transactions  for all to authenticated using (created_by = (select auth.uid())) with check (created_by = (select auth.uid()));
 
-revoke all on public.profiles, public.app_settings, public.accounts, public.categories, public.transactions, public.closed_months from anon, authenticated;
+revoke all on public.profiles, public.accounts, public.categories, public.transactions, public.closed_months from anon, authenticated;
 grant usage on schema public to authenticated;
-grant select, update on public.profiles, public.app_settings to authenticated;
+grant select, update on public.profiles to authenticated;
 grant select, insert, update on public.accounts, public.categories, public.transactions to authenticated;
 grant select, insert, update, delete on public.closed_months to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
-revoke all on function public.handle_new_user(), public.guard_transaction(), public.guard_account(),
-  public.check_month_open(date), public.reopen_month(text), public.restore_backup(jsonb) from public, anon, authenticated;
-grant execute on function public.check_month_open(date), public.reopen_month(text), public.restore_backup(jsonb) to authenticated;
+revoke all on function public.handle_new_user(), public.start_books(uuid), public.guard_transaction(), public.guard_account(),
+  public.check_month_open(date, uuid), public.reopen_month(text), public.restore_backup(jsonb) from public, anon, authenticated;
+grant execute on function public.check_month_open(date, uuid), public.reopen_month(text), public.restore_backup(jsonb) to authenticated;
 
 commit;
 notify pgrst, 'reload schema';

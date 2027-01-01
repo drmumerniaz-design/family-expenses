@@ -23,14 +23,14 @@ export function AccountOptions({ book, types, keep, all }) {
 }
 
 function Item({ e, app }) {
-  const { book, names, openEntry } = app, inc = e.kind === 'income'
+  const { book, openEntry } = app, inc = e.kind === 'income'
   const head = book.acc[inc ? e.cr : e.dr], other = book.acc[inc ? e.dr : e.cr]
   const line = e.kind === 'transfer' ? `${other.name} to ${head.name}` : `${head.name}, ${inc ? 'into' : 'from'} ${other.name}`
   return (
     <button className={'item' + (e.void ? ' void' : '')} onClick={() => openEntry(e)}>
       <strong>{e.description || head.name}</strong>
       <span className={'num' + (inc ? ' good' : '')}>{inc ? '+' : ''}{rs(e.p)}</span>
-      <small>{line} · {names[e.by] || 'Someone'}{e.void ? ', voided' : ''}</small>
+      <small>{line}{e.void ? ', voided' : ''}</small>
     </button>
   )
 }

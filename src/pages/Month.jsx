@@ -4,7 +4,7 @@ import { supabase } from '../supabaseClient'
 import { rs, nice, explain } from '../lib/books'
 import { Days, Sheet } from './ui'
 
-export default function Home({ app }) {
+export default function Month({ app }) {
   const { book, month, setMonth, live, openAccount, openLedger, go } = app
   const [asking, setAsking] = useState(false)
   const from = month + '-01', to = C.monthEnd(month), now = C.today()
@@ -76,7 +76,7 @@ function CloseMonth({ app, shut, closing, onClose }) {
   return (
     <Sheet title={shut ? `Reopen ${name}?` : `Close ${name}?`} onClose={onClose} onSubmit={run}>
       {shut ? <p>This month and any later closed month can be changed again. Later opening balances will follow any change.</p>
-        : <p>Closing money is <b>Rs {rs(closing)}</b> and becomes the next month's opening money. This month and all earlier months will be locked for everyone.</p>}
+        : <p>Closing money is <b>Rs {rs(closing)}</b> and becomes the next month's opening money. This month and all earlier months will be locked.</p>}
       {!shut && month === C.today().slice(0, 7) && <p className="err">This month is not over. After closing, nobody can add today's spending until it is reopened.</p>}
       {!shut && hard > 0 && <p className="err">The check lists {hard} problem{hard > 1 && 's'} to fix first.</p>}
       {err && <p className="err" role="alert">{err}</p>}

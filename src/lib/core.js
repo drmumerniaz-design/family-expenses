@@ -45,7 +45,7 @@ const Core = (() => {
     for (const [id, d] of Object.entries(raw.expenses)) {
       const e = {
         id, date: d.date, description: String(d.description || ''), p: paisa(d.amount),
-        dr: d.dr, cr: d.cr, void: !!d.void, by: d.by || '', createdAt: String(d.createdAt || '')
+        dr: d.dr, cr: d.cr, void: !!d.void, createdAt: String(d.createdAt || '')
       };
       if (!isDate(e.date) || !(e.p > 0) || e.dr === e.cr) { if (!e.void) bad.push(e); e.broken = true; }
       for (const k of ['dr', 'cr']) if (!acc[e[k]]) {
@@ -130,11 +130,6 @@ const Core = (() => {
         ...heads.map(a => [[a.name, P(net(t, a)), exp ? { pct: net(t, a) / exp } : '', a.budget ? P(a.budget * n) : '', a.budget ? P(a.budget * n - net(t, a)) : '']]),
         [['Total expenses', P(exp), exp ? { pct: 1 } : '', bud ? P(bud) : '', ''], 'total']] });
       T.push({ name: 'Result', head: ['', 'Rs'], rows: [[[inc >= exp ? 'Saved (income less expenses)' : 'Overspent (income less expenses)', P(inc - exp)], 'total']] });
-      if (o.members) {
-        const by = {}; for (const e of b.posted) if (e.kind === 'expense' && e.date >= from && e.date <= to) by[e.by] = (by[e.by] || 0) + e.p;
-        const ms = Object.entries(by).sort((x, y) => y[1] - x[1]);
-        if (ms.length > 1) T.push({ name: 'Expenses by who entered them', head: ['Family member', 'Rs', 'Share'], rows: [...ms.map(([id, p]) => [[o.members[id] || 'Someone', P(p), { pct: p / exp }]]), [['Total', P(exp), { pct: 1 }], 'total']] });
-      }
       const open = totals(b, '', dayBefore(from)), end = totals(b, '', to);
       const accs = byType(b, 'asset').filter(a => net(open, a) || t[a.id] || net(end, a));
       if (accs.length) T.push({ name: 'Money accounts', head: ['Account', 'Opening', 'In', 'Out', 'Closing'], rows: [
