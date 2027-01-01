@@ -49,12 +49,15 @@ create table public.accounts (
   name       text not null check (length(trim(name)) > 0),
   type       text not null check (type in ('asset', 'liability')),
   money      boolean not null default true, -- an asset that is cash, bank or wallet; false for other assets (lent, invested, owned)
+  code       integer, -- set by the database when left empty
+  head_id    bigint,  -- the expense head this is the payable or the prepaid account of
   opening    numeric(14, 2) not null default 0,
   opened_on  date check (opened_on >= '2000-01-01'),
   archived   boolean not null default false,
   created_at timestamptz not null default now(),
   unique (owner, name, type),
   unique (id, owner),
+  constraint accounts_code_key unique (owner, code),
   check (opening = 0 or opened_on is not null)
 );
 
@@ -66,9 +69,42 @@ create table public.categories (
   kind     text not null check (kind in ('inflow', 'outflow')),
   budget   numeric(14, 2) check (budget > 0),
   archived boolean not null default false,
+  code     integer, -- set by the database when left empty
   unique (owner, name, kind),
-  unique (id, owner)
+  unique (id, owner),
+  constraint categories_code_key unique (owner, code)
 );
+alter table public.accounts add constraint accounts_head_fk foreign key (head_id, owner) references public.categories (id, owner);
+create unique index accounts_head_key on public.accounts (owner, head_id, type) where head_id is not null; -- one payable and one prepaid account a head
+
+-- ---------- Account codes and links ---------------------------------
+-- Codes follow a chart of accounts: 1001-1199 cash and bank, 1201-1999 other assets (prepaid, lent, owned),
+-- 2001-2999 liabilities, 4001-4999 income, 5001-5999 expenses. 3000 is opening balances (kept by the app).
+-- A liability or a non-money asset can be linked to one expense head: its payable, or its prepaid account.
+create or replace function public.set_code() returns trigger
+language plpgsql set search_path = '' as $$
+declare lo integer; hi integer; taken integer;
+begin
+  if tg_table_name = 'accounts' then
+    if new.type = 'liability' then lo := 2001; hi := 2999;
+    elsif new.money then lo := 1001; hi := 1199;
+    else lo := 1201; hi := 1999; end if;
+    if new.head_id is not null and ((new.type = 'asset' and new.money) or not exists
+       (select 1 from public.categories c where c.id = new.head_id and c.owner = new.owner and c.kind = 'outflow')) then
+      raise exception 'BAD_LINK' using errcode = 'P0001';
+    end if;
+    if new.code is null then select max(code) into taken from public.accounts where owner = new.owner and code between lo and hi; end if;
+  else
+    if new.kind = 'inflow' then lo := 4001; hi := 4999; else lo := 5001; hi := 5999; end if;
+    if new.code is null then select max(code) into taken from public.categories where owner = new.owner and code between lo and hi; end if;
+  end if;
+  if new.code is null then new.code := coalesce(taken + 1, lo); end if;
+  if new.code not between lo and hi then raise exception 'BAD_CODE % %', lo, hi using errcode = 'P0001'; end if;
+  return new;
+end $$;
+create trigger accounts_code before insert or update on public.accounts for each row execute function public.set_code();
+create trigger categories_code before insert or update on public.categories for each row execute function public.set_code();
+
 
 -- The heads and accounts every new login starts with
 create or replace function public.start_books(who uuid) returns void
@@ -198,6 +234,13 @@ begin
   on conflict (owner, name, kind) do update set budget = excluded.budget
     where c.budget is null and excluded.budget is not null;
 
+  -- link payable and prepaid accounts to their expense heads again
+  update public.accounts a set head_id = c.id
+    from jsonb_to_recordset(b -> 'accounts') as x (name text, type text, head text)
+    join public.categories c on c.owner = me and c.name = x.head and c.kind = 'outflow'
+   where a.owner = me and a.name = x.name and a.type = x.type and a.head_id is null and not (a.type = 'asset' and a.money)
+     and not exists (select 1 from public.accounts o where o.owner = me and o.head_id = c.id and o.type = a.type);
+
   insert into public.transactions (ref, tx_date, kind, amount, category_id, account_id, to_account_id, note, created_by, created_at, voided_at)
   select x.ref, x.date, x.kind, x.amount, c.id, a.id, t.id, x.note, me, coalesce(x.created_at, now()), x.voided_at
     from jsonb_to_recordset(b -> 'entries') as x (ref text, date date, kind text, amount numeric, category text,
@@ -235,7 +278,7 @@ grant select, update on public.profiles to authenticated;
 grant select, insert, update on public.accounts, public.categories, public.transactions to authenticated;
 grant select, insert, update, delete on public.closed_months to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
-revoke all on function public.handle_new_user(), public.start_books(uuid), public.guard_transaction(), public.guard_account(),
+revoke all on function public.handle_new_user(), public.start_books(uuid), public.guard_transaction(), public.guard_account(), public.set_code(),
   public.check_month_open(date, uuid), public.reopen_month(text), public.restore_backup(jsonb) from public, anon, authenticated;
 grant execute on function public.check_month_open(date, uuid), public.reopen_month(text), public.restore_backup(jsonb) to authenticated;
 

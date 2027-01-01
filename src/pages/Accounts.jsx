@@ -2,7 +2,7 @@ import { useState } from 'react'
 import C from '../lib/core'
 import { supabase } from '../supabaseClient'
 import { explain, nice, readAmount, rs } from '../lib/books'
-import { Sheet } from './ui'
+import { AccountOptions, Sheet } from './ui'
 
 const ADD = { asset: 'Add a money account', other: 'Add another asset', liability: 'Add a liability', income: 'Add an income head', expense: 'Add an expense head' }
 
@@ -14,8 +14,8 @@ export default function Accounts({ app }) {
     return (
       <div className="acc">
         <button className="item" onClick={() => openLedger(a.id)}>
-          <strong>{a.name}</strong><span className={'num' + (!flow && v < 0 ? ' red' : '')}>{rs(v)}</span>
-          {flow ? <small>{rs(C.net(mon, a))} this month{a.budget > 0 && `, budget ${rs(a.budget)}`}</small> : a.opening !== 0 && <small>Opened with {rs(a.opening)} on {nice(a.openedOn)}</small>}
+          <strong><span className="code">{a.code}</span> {a.name}</strong><span className={'num' + (!flow && v < 0 ? ' red' : '')}>{rs(v)}</span>
+          {flow ? <small>{rs(C.net(mon, a))} this month{a.budget > 0 && `, budget ${rs(a.budget)}`}</small> : (a.head || a.opening !== 0) && <small>{[a.head && `${a.type === 'liability' ? 'Outstanding' : 'Prepaid'} for ${book.acc[a.head].name}`, a.opening !== 0 && `Opened with ${rs(a.opening)} on ${nice(a.openedOn)}`].filter(Boolean).join('. ')}</small>}
         </button>
         {!a.system && <button className="link" disabled={!live} aria-label={'Edit ' + a.name} onClick={() => openAccount(a)}>Edit</button>}
       </div>
@@ -49,10 +49,11 @@ export default function Accounts({ app }) {
 export function AccountForm({ app, account, onClose }) {
   const a = account?.id ? account : null // otherwise a new one, perhaps of a given kind
   const { book, refresh, toast } = app, first = book.posted.find((e) => !e.opening)
-  const [f, setF] = useState({ name: a?.name || '', type: a ? (a.type === 'asset' && !a.money ? 'other' : a.type) : account?.kind || 'expense', budget: a?.budget ? String(a.budget / 100) : '', opening: a?.opening ? String(a.opening / 100) : '',
+  const [f, setF] = useState({ name: a?.name || '', type: a ? (a.type === 'asset' && !a.money ? 'other' : a.type) : account?.kind || 'expense', code: a?.code ? String(a.code) : '', head: a?.head || '', budget: a?.budget ? String(a.budget / 100) : '', opening: a?.opening ? String(a.opening / 100) : '',
     on: a?.openedOn || (first?.date || C.today()).slice(0, 7) + '-01' })
   const [err, setErr] = useState(null), [busy, setBusy] = useState(false)
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value }), type = f.type === 'other' ? 'asset' : f.type, money = type === 'asset' || type === 'liability'
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value }), type = f.type === 'other' ? 'asset' : f.type, money = type === 'asset' || type === 'liability', canLink = f.type === 'liability' || f.type === 'other'
+  const RANGE = { asset: '1001 to 1199', other: '1201 to 1999', liability: '2001 to 2999', income: '4001 to 4999', expense: '5001 to 5999' }
   const send = async (row) => {
     setBusy(true); setErr(null)
     const t = supabase.from(money ? 'accounts' : 'categories')
@@ -65,11 +66,13 @@ export function AccountForm({ app, account, onClose }) {
     const name = f.name.trim(), b = f.budget.trim() ? readAmount(f.budget) : 0, raw = f.opening.trim()
     const o = raw ? readAmount(raw.replace(/^-/, '')) * (raw[0] === '-' ? -1 : 1) : 0
     if (!name) return setErr('Enter a name.')
+    if (f.code.trim() && !/^\d{4}$/.test(f.code.trim())) return setErr('The code is four digits. Leave it empty and one is given.')
+    const more = { ...(f.code.trim() && { code: Number(f.code.trim()) }), ...(canLink && { head_id: f.head ? Number(f.head.slice(1)) : null }) }
     if (Object.values(book.acc).some((x) => x.id !== a?.id && x.type === type && x.name.toLowerCase() === name.toLowerCase())) return setErr('You already have one with this name.')
     if (f.type === 'expense' && Number.isNaN(b)) return setErr('Enter the budget as a number.')
     if (money && Number.isNaN(o)) return setErr('Enter the balance as a number.')
     if (money && o && !C.okDate(f.on)) return setErr('Choose a valid date for the opening balance.')
-    send(money ? { name, opening: o / 100, opened_on: o ? f.on : null } : f.type === 'expense' ? { name, budget: b ? b / 100 : null } : { name })
+    send(money ? { name, opening: o / 100, opened_on: o ? f.on : null, ...more } : f.type === 'expense' ? { name, budget: b ? b / 100 : null, ...more } : { name, ...more })
   }
   return (
     <Sheet title={a ? 'Edit ' + a.name : 'Add account or head'} onClose={onClose} onSubmit={save}>
@@ -78,6 +81,8 @@ export function AccountForm({ app, account, onClose }) {
         <option value="expense">Expense head (where money goes)</option><option value="income">Income head (where money comes from)</option>
         <option value="asset">Asset: money (cash, bank, wallet)</option><option value="other">Asset: other (money lent, investment, things owned)</option>
         <option value="liability">Liability (loan, card, money you owe)</option></select></label>
+      <label>Account code ({RANGE[f.type]})<input id="c-code" inputMode="numeric" maxLength={4} autoComplete="off" placeholder="Given automatically" value={f.code} onChange={set('code')} /></label>
+      {canLink && <label>{f.type === 'liability' ? 'Outstanding (payable) account of this expense head' : 'Prepaid (advance) account of this expense head'}<select id="c-head" value={f.head} onChange={set('head')}><option value="">Not linked to a head</option><AccountOptions book={book} types={['expense']} keep={a?.head} /></select></label>}
       {f.type === 'expense' && <label>Monthly budget (Rs, optional)<input id="c-budget" inputMode="decimal" autoComplete="off" value={f.budget} onChange={set('budget')} /></label>}
       {money && <div className="two">
         <label>{f.type === 'asset' ? 'Balance at the start (Rs)' : f.type === 'other' ? 'Value at the start (Rs)' : 'Owed at the start (Rs)'}<input id="c-opening" inputMode="decimal" autoComplete="off" value={f.opening} onChange={set('opening')} /></label>
