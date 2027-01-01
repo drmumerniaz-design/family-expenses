@@ -7,6 +7,8 @@ Separate, private account books for each family member. Everyone signs in on the
 ## Features
 - **Dashboard:** money in hand today, the month so far, and every ledger's balance as a simple trial balance
 - **Entries:** spent, received, or moved between accounts; entries are voided, not deleted, and can be restored
+- **Accrual accounting:** an expense can be paid now, left outstanding (it is charged and added to the head's payable account), or met from an advance (the head's prepaid account). Paying a due or paying in advance moves money without charging the expense twice
+- **Account codes:** 1001-1199 cash and bank, 1201-1999 other assets, 2001-2999 liabilities, 3000 opening balances, 4001-4999 income, 5001-5999 expenses
 - **Accounts:** assets (cash and bank, plus other assets such as money lent or investments) and liabilities (loans, cards) with opening balances; income and expense heads with monthly budgets
 - **Month closing:** locks that month and all earlier ones in your books, enforced by the database
 - **Reports:** summary, ledger statement, month by month, trial balance, balance sheet and journal, each downloadable to Excel

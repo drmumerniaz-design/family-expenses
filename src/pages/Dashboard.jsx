@@ -45,7 +45,7 @@ export default function Dashboard({ app }) {
                 <tr key={g.type} className="group"><td colSpan={3}>{g.type === 'equity' ? 'Opening balances' : C.TYPES[g.type].many}</td></tr>,
                 ...g.rows.map(({ a, v }) => (
                   <tr key={a.id}>
-                    <td>{a.system ? a.name : <button className="link ledger" onClick={() => openLedger(a.id)}>{a.name}</button>}</td>
+                    <td>{a.system ? C.tag(a) : <button className="link ledger" onClick={() => openLedger(a.id)}>{C.tag(a)}</button>}</td>
                     <td className="r">{v > 0 ? rs(v) : ''}</td><td className="r">{v < 0 ? rs(-v) : ''}</td>
                   </tr>)),
               ])}

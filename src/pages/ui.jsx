@@ -15,17 +15,19 @@ export function Sheet({ title, onClose, onSubmit, children }) {
   )
 }
 
-export function AccountOptions({ book, types, keep, all }) {
+export function AccountOptions({ book, types, keep, all, only }) {
   return types.map((t) => {
-    const list = C.byType(book, t).filter((a) => all || (!a.archived && !a.system) || a.id === keep)
-    return list.length > 0 && <optgroup key={t} label={C.TYPES[t].many}>{list.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</optgroup>
+    const list = C.byType(book, t).filter((a) => all || (!a.archived && !a.system && (!only || only(a))) || a.id === keep)
+    return list.length > 0 && <optgroup key={t} label={C.TYPES[t].many}>{list.map((a) => <option key={a.id} value={a.id}>{C.tag(a)}</option>)}</optgroup>
   })
 }
 
 function Item({ e, app }) {
   const { book, openEntry } = app, inc = e.kind === 'income'
   const head = book.acc[inc ? e.cr : e.dr], other = book.acc[inc ? e.dr : e.cr]
-  const line = e.kind === 'transfer' ? `${other.name} to ${head.name}` : `${head.name}, ${inc ? 'into' : 'from'} ${other.name}`
+  const due = other.type === 'liability', pre = other.type === 'asset' && !other.money // an expense not paid in money
+  const line = e.kind === 'transfer' ? (head.type === 'liability' && other.money ? `Paid ${head.name} from ${other.name}` : head.head && other.money ? `Advance to ${head.name} from ${other.name}` : `${other.name} to ${head.name}`)
+    : inc ? `${head.name}, into ${other.name}` : `${head.name}, ${due ? 'not yet paid: ' : pre ? 'from advance: ' : 'from '}${other.name}`
   return (
     <button className={'item' + (e.void ? ' void' : '')} onClick={() => openEntry(e)}>
       <strong>{e.description || head.name}</strong>

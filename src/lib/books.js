@@ -32,8 +32,8 @@ export async function loadRows() {
 /* Database rows → double entry: spending debits the category and credits the account it was paid from. */
 export function openBooks(rows) {
   const ledgers = {}, expenses = {}, periods = {}
-  for (const a of rows.accounts) ledgers['a' + a.id] = { name: a.name, type: a.type, money: a.money, opening: a.opening, openedOn: a.opened_on, archived: a.archived }
-  for (const c of rows.categories) ledgers['c' + c.id] = { name: c.name, type: TYPE[c.kind], budget: c.budget, archived: c.archived }
+  for (const a of rows.accounts) ledgers['a' + a.id] = { name: a.name, type: a.type, money: a.money, opening: a.opening, openedOn: a.opened_on, archived: a.archived, code: a.code, head: a.head_id ? 'c' + a.head_id : '' }
+  for (const c of rows.categories) ledgers['c' + c.id] = { name: c.name, type: TYPE[c.kind], budget: c.budget, archived: c.archived, code: c.code }
   for (const t of rows.transactions) {
     const head = t.category_id ? 'c' + t.category_id : 'missing', acc = 'a' + t.account_id
     const [dr, cr] = t.kind === 'transfer' ? ['a' + t.to_account_id, acc] : t.kind === 'inflow' ? [acc, head] : [head, acc]
@@ -70,7 +70,7 @@ export function makeBackup(rows) {
   const acc = Object.fromEntries(rows.accounts.map((a) => [a.id, a])), cat = Object.fromEntries(rows.categories.map((c) => [c.id, c]))
   return {
     app: 'family-expenses', format: 2, savedAt: new Date().toISOString(),
-    accounts: rows.accounts.map(({ name, type, money, opening, opened_on, archived }) => ({ name, type, money: money !== false, opening, opened_on, archived })),
+    accounts: rows.accounts.map(({ name, type, money, opening, opened_on, archived, head_id }) => ({ name, type, money: money !== false, opening, opened_on, archived, head: cat[head_id]?.name ?? null })),
     categories: rows.categories.map(({ name, kind, budget, archived }) => ({ name, kind, budget, archived })),
     entries: rows.transactions.map((t) => ({
       ref: t.ref, date: t.tx_date, kind: t.kind, amount: t.amount, category: cat[t.category_id]?.name ?? null,
@@ -180,7 +180,9 @@ export function explain(e) {
   const m = e?.message || String(e)
   if (/MONTH_CLOSED/.test(m)) return `${Core.monthName(m.match(/\d{4}-\d{2}/)[0])} is closed. Reopen it under Month first.`
   if (/WRONG_CATEGORY/.test(m)) return 'That head does not match the kind of entry.'
-  if (e?.code === '23505') return 'You already have one with this name.'
+  if (/BAD_CODE/.test(m)) { const [, lo, hi] = m.match(/BAD_CODE (\d+) (\d+)/) || []; return `For this kind the code must be from ${lo} to ${hi}.` }
+  if (/BAD_LINK/.test(m)) return 'Only a liability or a non-money asset can be linked, and only to an expense head.'
+  if (e?.code === '23505') return /code_key/.test(m) ? 'Another account or head already has this code.' : /head_key/.test(m) ? 'That expense head already has a linked account of this kind.' : 'You already have one with this name.'
   if (/fetch|network|load failed/i.test(m)) return 'No connection. Please check the internet and try again.'
   if (/JWT/i.test(m)) return 'Your login has expired. Sign out and sign in again.'
   return m

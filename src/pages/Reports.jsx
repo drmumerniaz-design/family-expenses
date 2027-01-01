@@ -3,7 +3,7 @@ import C from '../lib/core'
 import { fileName, nice, saveExcel } from '../lib/books'
 import { AccountOptions, Table } from './ui'
 
-const KINDS = { summary: 'Summary', ledger: 'Ledger statement', months: 'Month by month', trial: 'Trial balance', sheet: 'Balance sheet', journal: 'Journal, every entry' }
+const KINDS = { summary: 'Summary', ledger: 'Ledger statement', months: 'Month by month', trial: 'Trial balance', sheet: 'Balance sheet', dues: 'Outstanding and prepaid', journal: 'Journal, every entry' }
 const atDate = (k) => k === 'trial' || k === 'sheet'
 
 function range(book, span, own) {
@@ -22,7 +22,7 @@ export default function Reports({ app, start }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const r = range(book, f.span, f), ok = C.okDate(r.from) && C.okDate(r.to) && r.from <= r.to
   const to = atDate(f.kind) && r.to > now ? now : r.to
-  const title = KINDS[f.kind] + (f.kind === 'ledger' ? ': ' + (book.acc[f.account]?.name || '') : '')
+  const title = KINDS[f.kind] + (f.kind === 'ledger' ? ': ' + (book.acc[f.account] ? C.tag(book.acc[f.account]) : '') : '')
   const sub = ok ? (atDate(f.kind) ? 'As on ' + nice(to) : `${nice(r.from)} to ${nice(to)}`) : ''
   const tables = ok ? C.report(book, f.kind, { from: r.from, to, account: f.account }) : []
   const excel = () => saveExcel(`${fileName(rows.name)}_${fileName(title)}_${atDate(f.kind) ? 'as_on_' + to : r.from + '_to_' + to}.xlsx`, [{ tab: title, title, sub, tables }]).catch(() => toast('Could not make the Excel file. Check the connection and try again.'))
@@ -45,7 +45,7 @@ export default function Reports({ app, start }) {
 
 export function fullExcel(book, name) {
   const p = book.posted, now = C.today(), from = p[0]?.date || now, end = p.at(-1)?.date || now, to = end > now ? end : now, used = C.totals(book, '', '')
-  const one = (kind, name, account) => ({ tab: account ? book.acc[account].name : name, title: name, sub: atDate(kind) ? 'As on ' + to : `${from} to ${to}`, tables: C.report(book, kind, { from, to, account }) })
-  return saveExcel(`Expenses_${fileName(name)}_full_${now}.xlsx`, [...['summary', 'months', 'trial', 'sheet', 'journal'].map((k) => one(k, KINDS[k])),
-    ...Object.values(book.acc).filter((a) => used[a.id]).map((a) => one('ledger', 'Ledger: ' + a.name, a.id))])
+  const one = (kind, name, account) => ({ tab: account ? C.tag(book.acc[account]) : name, title: name, sub: atDate(kind) ? 'As on ' + to : `${from} to ${to}`, tables: C.report(book, kind, { from, to, account }) })
+  return saveExcel(`Expenses_${fileName(name)}_full_${now}.xlsx`, [...['summary', 'months', 'trial', 'sheet', 'dues', 'journal'].map((k) => one(k, KINDS[k])),
+    ...Object.values(book.acc).filter((a) => used[a.id]).map((a) => one('ledger', 'Ledger: ' + C.tag(a), a.id))])
 }
