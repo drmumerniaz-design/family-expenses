@@ -1,16 +1,17 @@
 # Family Expenses
 
-A private family account book: every member records spending, income and transfers from their own phone, with their own login.
+Separate, private account books for each family member. Everyone signs in on their own phone and sees only their own records.
 
 **Built with:** React + Vite (website), Supabase (database + logins), hosted on Vercel.
 
 ## Features
-- **Entries:** spent, received, or moved between accounts; each shows who added it and who last changed it. Entries are voided, not deleted, and can be restored
+- **Entries:** spent, received, or moved between accounts; entries are voided, not deleted, and can be restored
 - **Accounts:** cash, bank, loans and cards with opening balances; income and expense heads with monthly budgets
-- **Month closing:** locks that month and all earlier ones for everyone, enforced by the database
+- **Month closing:** locks that month and all earlier ones in your books, enforced by the database
 - **Reports:** summary, ledger statement, month by month, trial balance, balance sheet and journal, each downloadable to Excel
 - **Backup:** one file saved to the phone that can restore everything, plus an automatic read-only copy for use without internet
-- **Invite-only:** nobody outside the family can sign up or see the data
+- **Separate books:** entries, accounts, heads, budgets, closed months, reports and backups belong to one login. The database enforces this, not only the screens
+- **Invite-only:** nobody can sign up by themselves
 
 ---
 

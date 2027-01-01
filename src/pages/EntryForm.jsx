@@ -25,7 +25,7 @@ function defaults(book, kind) {
 }
 
 export default function EntryForm({ app, entry, onClose, onCopy }) {
-  const { book, month, view, refresh, toast, names, rows } = app
+  const { book, month, view, refresh, toast, rows } = app
   const old = entry?.id ? entry : null
   const [ref] = useState(() => crypto.randomUUID()) // the same entry is never saved twice, even after a failed try
   const [f, setF] = useState(() => {
@@ -74,7 +74,7 @@ export default function EntryForm({ app, entry, onClose, onCopy }) {
           <button type="button" disabled={busy} onClick={() => onCopy(old)}>Copy as new entry</button>
           <button type="button" className="red" disabled={busy} onClick={() => send({ voided_at: old.void ? null : new Date().toISOString() }, old.void ? 'Entry restored' : 'Entry voided. Find it under Entries, Show: Voided.')}>{old.void ? 'Restore entry' : 'Void entry'}</button>
         </div>
-        <small>Entered by {names[row?.created_by] || 'someone'} on {when(row?.created_at)}.{row?.updated_at && ` Last changed by ${names[row.updated_by] || 'someone'} on ${when(row.updated_at)}.`}</small>
+        <small>Entered on {when(row?.created_at)}.{row?.updated_at && ` Last changed on ${when(row.updated_at)}.`}</small>
       </>}
     </Sheet>
   )

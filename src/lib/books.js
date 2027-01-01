@@ -24,9 +24,9 @@ async function all(table) {
 }
 
 export async function loadRows() {
-  const [accounts, categories, transactions, closed_months, profiles, settings] = await Promise.all(
-    ['accounts', 'categories', 'transactions', 'closed_months', 'profiles', 'app_settings'].map(all))
-  return { savedAt: new Date().toISOString(), accounts, categories, transactions, closed_months, profiles, settings: settings[0] || {} }
+  const [accounts, categories, transactions, closed_months, profiles] = await Promise.all(
+    ['accounts', 'categories', 'transactions', 'closed_months', 'profiles'].map(all)) // the database returns only this person's own rows
+  return { savedAt: new Date().toISOString(), accounts, categories, transactions, closed_months, name: profiles[0]?.display_name || 'My' }
 }
 
 /* Database rows → double entry: spending debits the category and credits the account it was paid from. */
@@ -37,7 +37,7 @@ export function openBooks(rows) {
   for (const t of rows.transactions) {
     const head = t.category_id ? 'c' + t.category_id : 'missing', acc = 'a' + t.account_id
     const [dr, cr] = t.kind === 'transfer' ? ['a' + t.to_account_id, acc] : t.kind === 'inflow' ? [acc, head] : [head, acc]
-    expenses[t.id] = { date: t.tx_date, amount: t.amount, description: t.note, dr, cr, void: !!t.voided_at, by: t.created_by, createdAt: t.created_at }
+    expenses[t.id] = { date: t.tx_date, amount: t.amount, description: t.note, dr, cr, void: !!t.voided_at, createdAt: t.created_at }
   }
   for (const m of rows.closed_months) periods[m.month] = { status: 'closed' }
   return Core.open({ ledgers, expenses, periods })
@@ -55,8 +55,9 @@ const idb = (mode, fn) => new Promise((done, fail) => {
   }
 })
 export const phoneCopy = {
-  get: () => idb('readonly', (s) => s.get('copy')).catch(() => null),
-  set: (v) => idb('readwrite', (s) => s.put(v, 'copy')).catch(() => null),
+  get: () => idb('readonly', (s) => s.get('own')).catch(() => null),
+  // 'copy' held everyone's entries while the books were shared, so it is removed
+  set: (v) => idb('readwrite', (s) => { s.delete('copy'); return s.put(v, 'own') }).catch(() => null),
   clear: () => idb('readwrite', (s) => s.clear()).catch(() => null),
 }
 export const memo = {
@@ -107,7 +108,9 @@ function fromClaudeLedger(d) {
   }
 }
 
-export function readBackup(text, rows) {
+export const fileName = (s) => s.replace(/[^\p{L}\p{N}-]+/gu, '_').replace(/^_+|_+$/g, '')
+
+export function readBackup(text, rows, me) {
   try {
     let d = JSON.parse(text)
     if (d.app === 'expense-ledger') d = fromClaudeLedger(d)
@@ -115,6 +118,8 @@ export function readBackup(text, rows) {
     const ok = [d.accounts, d.categories, d.entries, d.closed_months].every(Array.isArray) &&
       d.entries.every((e) => e.ref && Core.okDate(e.date) && Core.paisa(e.amount) > 0 && ['inflow', 'outflow', 'transfer'].includes(e.kind) && e.account)
     if (!ok) return null
+    // a file saved while the books were shared holds everyone's entries: take only this person's
+    if (d.entries.some((e) => e.created_by === me)) d.entries = d.entries.filter((e) => e.created_by === me)
     const have = new Set(rows.transactions.map((t) => t.ref))
     return { data: d, missing: d.entries.filter((e) => !have.has(e.ref)).length }
   } catch { return null }
